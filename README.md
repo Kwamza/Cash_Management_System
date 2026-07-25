@@ -55,9 +55,14 @@ Other commands:
 | `npm run build` | Production build into `dist/` |
 | `npm run preview` | Serve the production build locally |
 
-Development loads fabricated seed data so the screens have something to show.
-Add `?empty` to the URL to see the first-run state a real user gets, since the
-app ships with an empty database.
+Data is stored in the browser's IndexedDB and survives a reload. In development
+an empty database is seeded with invented data so the screens have something to
+show; anything you enter by hand is left alone from then on.
+
+| URL | Effect |
+|---|---|
+| `?reset` | Wipe and re-seed |
+| `?empty` | Wipe and leave empty — the first-run state a real user gets |
 
 ## How it is built
 
@@ -68,11 +73,13 @@ Money safety is bought instead with a single conversion module and tests.
 ```
 src/
   data/          the only code that touches storage
-    repository.js      the boundary every screen reads and writes through
-    memoryRepository.js  current implementation (Dexie replaces it in Phase 4)
-    derive.js          balances, income, FIFO — computed, never stored
-    rows.js            row construction and the rules that must always hold
-    seed.js            fabricated development data
+    repository.js        the boundary every screen reads and writes through
+    dexieRepository.js   the live implementation, on IndexedDB
+    memoryRepository.js  the reference implementation, used by the tests
+    db.js                IndexedDB schema
+    derive.js            balances, income, FIFO — computed, never stored
+    rows.js              row construction and the rules that must always hold
+    seed.js              invented development data
   features/      entry flows: sale, expense, repayment, edit
   screens/       Home, Ledger, Credit
   hooks/         data loading
@@ -86,8 +93,10 @@ Three rules the code is organised around:
   become Rand. Nothing else multiplies or divides by 100.
 - **Balances are derived, never stored.** Any entry can be edited, so a cached
   balance would go stale the moment an amount changed.
-- **Screens never touch storage.** Everything goes through `repository.js`, which
-  is what makes swapping the storage engine a one-file change.
+- **Screens never touch storage.** Everything goes through `repository.js`. This
+  was tested for real in Phase 4: swapping in-memory arrays for IndexedDB
+  required no change to any screen. One test suite runs against both engines to
+  keep it that way.
 
 ## Decision records
 
@@ -105,13 +114,13 @@ Implementation progress lives in
 | 1 | Foundation — money, repository, derivations | ✅ |
 | 2 | Home and the sale flow | ✅ |
 | 3 | Ledger and Credit | ✅ |
-| 4 | Persistence (Dexie / IndexedDB) | — |
+| 4 | Persistence (Dexie / IndexedDB) | ✅ |
 | 5 | Summary and spreadsheet export | — |
 | 6 | Installable app, settings, deploy | — |
 
-> **Not yet a real ledger.** Until Phase 4, data is held in memory and disappears
-> on refresh. Until Phase 5 there is no export, and the export is the only way
-> data leaves the phone — so don't record real takings before then.
+> **Not ready for real takings.** Entries now persist, but until the export ships
+> in Phase 5 there is no way to get them off the phone — and the phone is the
+> only copy. The app shows a notice saying so.
 
 ## The old program
 

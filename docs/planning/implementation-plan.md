@@ -99,7 +99,16 @@ defined, so nothing else has to guess:
 Overpayment is change given, never customer credit (ADR 002 D1) — so `owed`
 floors at zero and a negative balance is unrepresentable by construction.
 
-**Dexie index:** `id, occurred_at, kind, customer_id, deleted_at`
+**Dexie index:** `id` only.
+
+> *Revised during the Phase 4 review.* This originally specified
+> `id, occurred_at, kind, customer_id, deleted_at`. None of those secondary
+> indexes was ever queried — every read loads the table and filters in
+> JavaScript, because the derivations need every row and month bucketing happens
+> in local time while `occurred_at` is stored UTC. `deleted_at` was actively
+> misleading: IndexedDB omits records whose indexed value is null, so it only
+> ever contained *deleted* rows. Schema version 2 drops them; add one back in a
+> version 3 the day a query needs it.
 
 ### 3.2 `customers`
 

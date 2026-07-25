@@ -3,34 +3,70 @@ import { createRoot } from 'react-dom/client';
 
 import App from './App.jsx';
 import './index.css';
-import { createMemoryRepository } from './data/memoryRepository.js';
+import { createDb, isEmpty, load, wipe } from './data/db.js';
+import { createDexieRepository } from './data/dexieRepository.js';
 import { setRepository } from './data/repository.js';
-import { emptyData, seedData } from './data/seed.js';
+import { seedData } from './data/seed.js';
 
-/*
- * Phase 1 runs on the in-memory repository. Phase 4 swaps this one line for
- * the Dexie implementation — and nothing below it, or in any screen, should
- * need to change (ADR 005 D6).
+const db = createDb();
+
+/**
+ * Development seeding, now that the database survives a reload.
  *
- * Seed data is development-only. The app ships with an empty store
- * (ADR 003 D7), so `?empty` loads that first-run state in dev — the empty
- * screens are what a real user sees on day one and need looking at too.
+ * Seeding on every load was fine while the store was in memory. With
+ * persistence it would trample anything entered by hand, which is the one thing
+ * this phase exists to protect. So it only seeds an empty database, and the
+ * two escape hatches are explicit:
+ *
+ *   ?reset   wipe and re-seed
+ *   ?empty   wipe and leave empty — the first-run state a real user gets
+ *
+ * Production always starts empty and is never seeded (ADR 003 D7).
  */
-const startEmpty =
-  !import.meta.env.DEV || new URLSearchParams(window.location.search).has('empty');
-const repository = createMemoryRepository(startEmpty ? emptyData() : seedData());
-setRepository(repository);
+async function prepareDatabase() {
+  if (!import.meta.env.DEV) return;
 
-if (import.meta.env.DEV) {
-  // Phase 1 exit criterion: the seeded repository is queryable from the console.
-  //   await repo.monthSummary('2026-07')
-  //   await repo.customerBalances()
-  window.repo = repository;
-  console.info('[dev] Seeded in-memory repository available as `repo`. Fabricated data.');
+  const params = new URLSearchParams(window.location.search);
+
+  if (params.has('empty')) {
+    await wipe(db);
+    return;
+  }
+  if (params.has('reset')) {
+    await wipe(db);
+    await load(db, seedData());
+    return;
+  }
+  if (await isEmpty(db)) {
+    await load(db, seedData());
+  }
 }
 
-createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+/*
+ * Phase 4: the repository is now backed by IndexedDB (ADR 003 D3). This is the
+ * only line that knows which engine is in use — no screen does, which is what
+ * ADR 005 D6's boundary was for.
+ *
+ * Seeding runs before the repository is constructed, because wiping clears the
+ * settings row that the repository creates on startup.
+ */
+(async () => {
+  await prepareDatabase();
+
+  const repository = createDexieRepository(db);
+  setRepository(repository);
+
+  if (import.meta.env.DEV) {
+    //   await repo.monthSummary('2026-07')
+    //   await repo.customerBalances()
+    window.repo = repository;
+    window.db = db;
+    console.info('[dev] Repository on IndexedDB, available as `repo`. Seed data is invented.');
+  }
+
+  createRoot(document.getElementById('root')).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+})();

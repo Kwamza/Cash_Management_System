@@ -1,9 +1,10 @@
 # Implementation Status
 
 **Tracks:** [implementation-plan.md](implementation-plan.md)
-**Last updated:** 2026-07-25 — Phases 1, 2 and 3 complete and reviewed.
-ADRs 007 and 008 accepted and implemented; no open items remain.
-**79 tests passing.**
+**Last updated:** 2026-07-26 — Phases 1–4 complete and reviewed. The Dexie swap
+required **zero screen changes**, confirming the Phase 1 boundary. ADRs 007 and
+008 accepted and implemented; no open items remain. **114 tests passing**, the
+repository contract running against both storage engines.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
 `[-]` dropped
@@ -18,13 +19,15 @@ Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocke
 | 1 | Foundation | `[x]` 5 / 5 |
 | 2 | Home and the sale flow | `[x]` 6 / 6 |
 | 3 | Ledger and Credit | `[x]` 9 / 9 |
-| 4 | Persistence | `[ ]` 0 / 4 |
+| 4 | Persistence | `[x]` 6 / 6 |
 | 5 | Summary and export | `[ ]` 0 / 3 |
 | 6 | PWA, settings, deploy | `[ ]` 0 / 4 |
 
-**Current phase:** 4 — Persistence (Dexie swap).
+**Current phase:** 5 — Summary and export.
 
-All three Home actions are now real. Nothing is stubbed.
+Data now persists. The Phase 5 **gate still stands**: no real takings until the
+export ships, because until then nothing can leave the phone. The app carries a
+dismissible notice saying so.
 
 ---
 
@@ -179,19 +182,73 @@ kind did not fix it for the others.
 
 ---
 
-## Phase 4 — Persistence
+## Phase 4 — Persistence ✅
 
-| | Task | Governing decision |
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | Dexie schema per plan §3 | `src/data/db.js` | ADR 003 D3, 005 D1 |
+| `[x]` | `customers.name_key` as a **unique index** | same | ADR 001 D3 |
+| `[x]` | Swap in-memory → Dexie **with zero screen edits** | `src/data/dexieRepository.js`, `src/main.jsx` | ADR 005 D6 |
+| `[x]` | Soft delete; all reads filter `deleted_at` | same | ADR 005 D6 |
+| `[x]` | `navigator.storage.persist()` + verify the grant | `src/hooks/usePersistentStorage.js` | plan §7 |
+| `[x]` | Surface the storage and pre-export warnings | `src/ui/Notice.jsx`, `src/App.jsx` | ADR 005 D1, D3 |
+
+**Exit criteria — met:**
+
+- **The boundary held.** `git diff src/screens src/features` was **empty** across
+  the whole swap. The Phase 1 repository boundary did what ADR 005 D6 designed it
+  to do: the storage engine was replaced without a screen knowing.
+- **110 tests passing** — the repository suite was refactored into a shared
+  contract (`test/repositoryContract.js`) and now runs against **both** engines.
+  Every ADR 007 guard, the repayment cap, soft-delete visibility and local-time
+  month keys behave identically on arrays and on IndexedDB.
+- Data survives a reload: a sale recorded through the UI was still there, along
+  with `changes_since_export`.
+- ADR 007 survives a reload: the reversal pair rendered intact, the reversed row
+  offered no actions with its explanation, the reversal offered only Undo, and
+  the repository refused edit/delete/re-reverse at the data layer too.
+- The unique index **rejects a duplicate `name_key` outright** (`ConstraintError`)
+  when inserted around `findOrCreateCustomer` — ADR 001 D3's guarantee is now a
+  database constraint, not a convention.
+- `?reset` re-seeds, `?empty` wipes, a plain reload preserves.
+- Hand-entered data on an empty database survived a plain reload **with no seed
+  data returning**.
+- Light and dark both resolve; no console errors; build clean.
+
+### Notes
+
+- **Every mutation runs in a Dexie `rw` transaction.** `addTransaction` reads the
+  derived balance to cap a repayment and then writes; the edit, delete and
+  reverse paths read the reversal set and then write. Without a transaction two
+  quick taps could act on the same pre-write state.
+- **Derivations read whole tables** rather than range-querying `occurred_at`.
+  Timestamps are UTC while months and days are bucketed in local time, and
+  conflating the two is exactly the defect the Phase 1 review found in
+  `activeDays`. At a few hundred rows a year a full read costs nothing.
+- **`memoryRepository.js` stays** — it is now the test double and the reference
+  the persistent implementation is measured against.
+- Persistent storage was **denied** in the headless test browser, which was
+  useful: it confirmed the warning renders. Worth re-checking on the actual
+  phone, where an installed app is normally granted it.
+
+### Phase 4 review — findings, all fixed
+
+| | Finding | Resolution |
 |---|---|---|
-| `[ ]` | Dexie schema per plan §3 | ADR 005 D1 |
-| `[ ]` | Swap in-memory → Dexie **with zero screen edits** | ADR 005 D6 |
-| `[ ]` | Soft delete; all reads filter `deleted_at` | ADR 005 D6 |
-| `[ ]` | `navigator.storage.persist()` + verify the grant | plan §7 |
+| `[x]` | **A missing settings row crashed the Dexie repository** with raw TypeErrors on `getSettings` and every write. Reachable in practice: a second tab loading `?empty` clears the shared database underneath a running one. | `settingsRow()` recreates it. Covered by `test/dexieRepository.test.js` — the in-memory engine keeps settings in a closure and cannot reach this state, so the shared contract could never catch it |
+| `[x]` | **Two stacked notices cost 167px** and pushed the month figures and "Owed to you" below the fold on a 667px phone, quietly undoing ADR 002 D8 | Combined into one compact dismissible notice (85px). Month figures are above the fold again |
+| `[x]` | **Four of five transaction indexes were never queried**, and `deleted_at` could never serve its apparent purpose — IndexedDB omits null-valued records, so it only ever held *deleted* rows | Schema version 2 drops them. `customers.name_key` stays; it is used and enforcing. Verified the v1→v2 upgrade preserved all 107 rows |
+| `[x]` | Bundle grew 161 kB → 273 kB with Dexie | Vendor split: app code is now **10.5 kB gzipped** separately from 76 kB of vendor, so shipping a fix no longer re-downloads React and Dexie |
 
-**Exit:** seed data off; hand-entered data survives a phone restart.
+**Known limitation, accepted.** On a 667px screen "Owed to you" sits 10px clear
+of the tab bar with no notice at all, so *any* banner pushes it below the fold.
+The notice is dismissible and dismissal restores it (588px, fold at 601px). The
+month figures — first in ADR 002 D8's ordering — stay visible either way.
 
-> If any screen needs editing during the swap, the Phase 1 repository boundary
-> was wrong. Fix the boundary, not the screen.
+**A correction to this review's own first pass:** it reported seed data present
+in the production bundle. That was a false positive — `bread` matched inside
+Dexie's `dbReadyPromise` and `reset` inside React's form handling. Searching for
+distinctive strings returns zero. ADR 003 D7 holds.
 
 ---
 

@@ -1,12 +1,20 @@
 import { useState } from 'react';
 
 import useAppData from './hooks/useAppData.js';
+import usePersistentStorage from './hooks/usePersistentStorage.js';
 import { monthLabel } from './lib/dates.js';
 import Credit from './screens/Credit.jsx';
 import Home from './screens/Home.jsx';
 import Ledger from './screens/Ledger.jsx';
 import Placeholder from './screens/Placeholder.jsx';
+import Notice from './ui/Notice.jsx';
 import Toast, { useToast } from './ui/Toast.jsx';
+
+/**
+ * The spreadsheet export ships in Phase 5, and until it does there is no way to
+ * get data off the phone (ADR 005 D3). Flip this when it lands.
+ */
+const EXPORT_AVAILABLE = false;
 
 /** ADR 006 D1 — Home replaces the "Sell" tab; the four-tab structure stands. */
 const TABS = [
@@ -22,10 +30,17 @@ export default function App() {
   // being viewed. Null means "whatever month it is today".
   const [ledgerMonth, setLedgerMonth] = useState(null);
   const { data, error, reload } = useAppData();
+  const storage = usePersistentStorage();
   const toast = useToast();
 
   const active = TABS.find((t) => t.id === tab);
   const viewedMonth = ledgerMonth ?? data?.month;
+
+  // Reasons the ledger is not yet safe to trust with real money.
+  const storageDenied = storage.checked && storage.supported && !storage.granted;
+  const risks = [];
+  if (!EXPORT_AVAILABLE) risks.push('there is no backup until the export is built');
+  if (storageDenied) risks.push('this browser may delete them if it runs short of space');
 
   const onSaved = async (message) => {
     await reload();
@@ -38,6 +53,21 @@ export default function App() {
         <h1 className="text-xl font-semibold tracking-tight">{active.title}</h1>
         <p className="mt-0.5 text-sm text-muted">{subtitle(tab, data, viewedMonth)}</p>
       </header>
+
+      {/*
+        Both risks say the same thing — the data is only here and not yet safe —
+        so they are one banner rather than two stacked ones. Two cost 167px,
+        which pushed the month figures and "Owed to you" off a 667px screen and
+        quietly undid ADR 002 D8.
+
+        It lives here rather than inside a screen, so no screen has to know.
+      */}
+      {risks.length > 0 ? (
+        <Notice dismissKey="data-at-risk">
+          <b>{EXPORT_AVAILABLE ? 'Your records are at risk.' : 'Not ready for real takings.'}</b>{' '}
+          Entries are saved on this phone only — {risks.join(', and ')}.
+        </Notice>
+      ) : null}
 
       {error ? (
         <p className="mt-8 text-center text-money-out">Could not load: {error.message}</p>

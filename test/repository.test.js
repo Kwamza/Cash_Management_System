@@ -1,318 +1,34 @@
-import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+// Must come before anything that touches Dexie — Node has no IndexedDB.
+import 'fake-indexeddb/auto';
 
+import { describe } from 'node:test';
+
+import { createDb } from '../src/data/db.js';
+import { createDexieRepository } from '../src/data/dexieRepository.js';
 import { createMemoryRepository } from '../src/data/memoryRepository.js';
-import { buildCustomer } from '../src/data/rows.js';
+import { runContractTests } from './repositoryContract.js';
 
-const withCustomer = () => {
-  const customer = buildCustomer('Sipho');
-  return { customer, repo: createMemoryRepository({ customers: [customer] }) };
-};
+/*
+ * The same contract, run against both engines.
+ *
+ * This is what makes the Phase 4 swap checkable rather than hopeful: if
+ * IndexedDB satisfies every assertion the in-memory store does — the ADR 007
+ * guards, the repayment cap, soft-delete visibility, local-time month keys —
+ * then replacing one with the other cannot change what a screen sees.
+ *
+ * The in-memory implementation stays for exactly this reason. It is the
+ * reference the persistent one is measured against.
+ */
 
-describe('changes_since_export (ADR 005 D3 — export is the only backup)', () => {
-  it('counts every kind of local change, not just additions', async () => {
-    const { repo } = withCustomer();
-    const expense = await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
-    assert.equal((await repo.getSettings()).changes_since_export, 1);
-
-    await repo.updateTransaction(expense.id, { paid_cents: 6000 });
-    assert.equal((await repo.getSettings()).changes_since_export, 2);
-
-    const reversal = await repo.reverseTransaction(expense.id);
-    assert.equal((await repo.getSettings()).changes_since_export, 3);
-
-    // Deleting the *reversal* is the legal deletion here — the reversed
-    // expense itself is frozen (ADR 007 D1/D2).
-    await repo.deleteTransaction(reversal.id);
-    assert.equal((await repo.getSettings()).changes_since_export, 4);
-  });
+describe('contract: in-memory repository', () => {
+  runContractTests(async () => createMemoryRepository());
 });
 
-describe('ADR 007 — reversal pairs are frozen', () => {
-  /** The R15-sold-for-R9 case from ADR 002 D1, then reversed. */
-  const reversedSale = async () => {
-    const { customer, repo } = withCustomer();
-    const sale = await repo.addTransaction({
-      kind: 'sale',
-      price_cents: 1500,
-      paid_cents: 900,
-      customer_id: customer.id,
-    });
-    const reversal = await repo.reverseTransaction(sale.id);
-    return { repo, sale, reversal, month: (await repo.listMonths())[0] };
-  };
-
-  it('nets to nothing once reversed', async () => {
-    const { repo, month } = await reversedSale();
-    assert.equal((await repo.monthSummary(month)).incomeCents, 0);
-    assert.equal(await repo.totalOwedCents(), 0);
-  });
-
-  it('refuses to edit a reversed row', async () => {
-    const { repo, sale, month } = await reversedSale();
-    await assert.rejects(
-      () => repo.updateTransaction(sale.id, { paid_cents: 1000 }),
-      /has been reversed/,
-    );
-    // The defect this closes: income drifted to R1.
-    assert.equal((await repo.monthSummary(month)).incomeCents, 0);
-  });
-
-  it('refuses to delete a reversed row', async () => {
-    const { repo, sale, month } = await reversedSale();
-    await assert.rejects(() => repo.deleteTransaction(sale.id), /has been reversed/);
-    // The defect this closes: an orphaned reversal drove income to -R9.
-    assert.equal((await repo.monthSummary(month)).incomeCents, 0);
-  });
-
-  it('refuses to edit the reversal itself', async () => {
-    const { repo, reversal } = await reversedSale();
-    await assert.rejects(
-      () => repo.updateTransaction(reversal.id, { paid_cents: -100 }),
-      /reversal cannot be edited/,
-    );
-  });
-
-  it('refuses to reverse the same row twice', async () => {
-    const { repo, sale } = await reversedSale();
-    await assert.rejects(() => repo.reverseTransaction(sale.id), /already been reversed/);
-  });
-
-  it('deleting the reversal undoes it and unfreezes the source (D2)', async () => {
-    const { repo, sale, reversal, month } = await reversedSale();
-    await repo.deleteTransaction(reversal.id);
-
-    assert.equal((await repo.monthSummary(month)).incomeCents, 900);
-    assert.equal(await repo.totalOwedCents(), 600);
-
-    // Unfrozen: the original is editable again.
-    const edited = await repo.updateTransaction(sale.id, { paid_cents: 1000 });
-    assert.equal(edited.paid_cents, 1000);
-    assert.equal(await repo.totalOwedCents(), 500);
-  });
-
-  it('leaves ordinary rows freely editable and deletable (ADR 005 D4)', async () => {
-    const { repo } = withCustomer();
-    const expense = await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
-    const edited = await repo.updateTransaction(expense.id, { paid_cents: 6000 });
-    assert.equal(edited.paid_cents, 6000);
-    await repo.deleteTransaction(expense.id);
-    assert.equal((await repo.listTransactions()).length, 0);
-  });
-
-  it('will not let an edit rewrite the reversal linkage', async () => {
-    const { repo } = withCustomer();
-    const sale = await repo.addTransaction({ kind: 'sale', price_cents: 1500, paid_cents: 1500 });
-    const edited = await repo.updateTransaction(sale.id, {
-      kind: 'reversal',
-      reverses_id: 'somewhere-else',
-    });
-    assert.equal(edited.kind, 'sale');
-    assert.equal(edited.reverses_id, null);
-  });
-});
-
-describe('soft-deleted rows are gone to the write paths too', () => {
-  const deletedExpense = async () => {
-    const { repo } = withCustomer();
-    const expense = await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
-    const month = (await repo.listMonths())[0];
-    await repo.deleteTransaction(expense.id);
-    return { repo, expense, month };
-  };
-
-  it('refuses to reverse a deleted row', async () => {
-    const { repo, expense, month } = await deletedExpense();
-    await assert.rejects(() => repo.reverseTransaction(expense.id), /already been deleted/);
-    // The defect this closes: the reversal survived while its source did not,
-    // so its negated amount landed alone and drove expenses to -R50.
-    assert.equal((await repo.monthSummary(month)).expenseCents, 0);
-  });
-
-  it('refuses to edit a deleted row', async () => {
-    const { repo, expense } = await deletedExpense();
-    await assert.rejects(
-      () => repo.updateTransaction(expense.id, { paid_cents: 9999 }),
-      /already been deleted/,
-    );
-  });
-
-  it('refuses to delete a deleted row', async () => {
-    const { repo, expense } = await deletedExpense();
-    await assert.rejects(() => repo.deleteTransaction(expense.id), /already been deleted/);
-  });
-
-  it('agrees with the read side about what exists', async () => {
-    const { repo, expense } = await deletedExpense();
-    assert.equal(await repo.getTransaction(expense.id), null);
-    await assert.rejects(() => repo.updateTransaction(expense.id, {}), /already been deleted/);
-  });
-});
-
-describe('fields an edit may not rewrite', () => {
-  it('keeps recorded_by, so later staff attribution needs no backfill (ADR 001 D6)', async () => {
-    const { repo } = withCustomer();
-    const sale = await repo.addTransaction({ kind: 'sale', price_cents: 1500, paid_cents: 1500 });
-    const edited = await repo.updateTransaction(sale.id, { recorded_by: 'somebody-else' });
-    assert.equal(edited.recorded_by, sale.recorded_by);
-  });
-
-  it('still allows the amounts, description and date to change (ADR 005 D4)', async () => {
-    const { repo } = withCustomer();
-    const expense = await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
-    const edited = await repo.updateTransaction(expense.id, {
-      paid_cents: 6000,
-      description: 'Stock — corrected',
-      occurred_at: '2026-07-01T09:00:00.000Z',
-    });
-    assert.equal(edited.paid_cents, 6000);
-    assert.equal(edited.description, 'Stock — corrected');
-    assert.equal(edited.occurred_at, '2026-07-01T09:00:00.000Z');
-  });
-});
-
-describe('settings carry timestamps like every other table (ADR 005 D6)', () => {
-  it('is stamped on creation', async () => {
-    const { repo } = withCustomer();
-    const settings = await repo.getSettings();
-    assert.ok(/Z$/.test(settings.created_at));
-    assert.ok(/Z$/.test(settings.updated_at));
-  });
-
-  it('keeps created_at and moves updated_at on save', async () => {
-    const { repo } = withCustomer();
-    const before = await repo.getSettings();
-    const after = await repo.saveSettings({ preset_cents: [1000, 2000, 3000, 4000] });
-    assert.equal(after.created_at, before.created_at);
-    assert.ok(after.updated_at >= before.updated_at);
-    assert.deepEqual(after.preset_cents, [1000, 2000, 3000, 4000]);
-  });
-});
-
-describe('a repayment cannot settle more than is owed (ADR 002 D1)', () => {
-  const owingSix = async () => {
-    const { customer, repo } = withCustomer();
-    await repo.addTransaction({
-      kind: 'sale',
-      price_cents: 1500,
-      paid_cents: 900,
-      customer_id: customer.id,
-    });
-    return { customer, repo, month: (await repo.listMonths())[0] };
-  };
-
-  it('records only the part that clears the debt', async () => {
-    const { customer, repo, month } = await owingSix();
-    // R20 handed over against a R6 balance: R14 goes back as change.
-    const repayment = await repo.addTransaction({
-      kind: 'repayment',
-      paid_cents: 2000,
-      customer_id: customer.id,
-    });
-    assert.equal(repayment.paid_cents, 600);
-    assert.equal(await repo.totalOwedCents(), 0);
-    // Income is the R15 item, not R9 + R20.
-    assert.equal((await repo.monthSummary(month)).incomeCents, 1500);
-  });
-
-  it('keeps the export Loan column equal to the debt outstanding', async () => {
-    const { customer, repo, month } = await owingSix();
-    await repo.addTransaction({ kind: 'repayment', paid_cents: 2000, customer_id: customer.id });
-
-    // Plan §4.1: a sale writes Loan = owed, a repayment writes Loan = −amount.
-    const rows = await repo.listTransactions({ month });
-    const loanColumn = rows.reduce((sum, tx) => {
-      if (tx.kind === 'sale') return sum + (tx.price_cents - tx.paid_cents);
-      if (tx.kind === 'repayment') return sum - tx.paid_cents;
-      return sum;
-    }, 0);
-    assert.equal(loanColumn, await repo.totalOwedCents());
-    assert.equal(loanColumn, 0, 'must not go negative — that would read as the shop owing them');
-  });
-
-  it('leaves a normal partial repayment alone', async () => {
-    const { customer, repo } = await owingSix();
-    const repayment = await repo.addTransaction({
-      kind: 'repayment',
-      paid_cents: 200,
-      customer_id: customer.id,
-    });
-    assert.equal(repayment.paid_cents, 200);
-    assert.equal(await repo.totalOwedCents(), 400);
-  });
-
-  it('refuses a repayment from someone who owes nothing', async () => {
-    const { customer, repo } = withCustomer();
-    await assert.rejects(
-      () => repo.addTransaction({ kind: 'repayment', paid_cents: 500, customer_id: customer.id }),
-      /does not owe you anything/,
-    );
-  });
-});
-
-describe('repository write paths', () => {
-  it('normalises customer names on lookup (ADR 001 D3)', async () => {
-    const { customer, repo } = withCustomer();
-    assert.equal((await repo.findOrCreateCustomer('  sIpHo ')).id, customer.id);
-    assert.equal((await repo.listCustomers()).length, 1);
-  });
-
-  it('creates a customer that does not exist yet', async () => {
-    const { repo } = withCustomer();
-    const created = await repo.findOrCreateCustomer('Naledi');
-    assert.equal(created.name, 'Naledi');
-    assert.equal((await repo.listCustomers()).length, 2);
-  });
-
-  it('moves the balance when a sale leaves a shortfall', async () => {
-    const { customer, repo } = withCustomer();
-    await repo.addTransaction({
-      kind: 'sale',
-      price_cents: 1500,
-      paid_cents: 900,
-      customer_id: customer.id,
-    });
-    assert.equal(await repo.totalOwedCents(), 600);
-  });
-
-  it('hides soft-deleted rows but keeps them on request', async () => {
-    const { repo } = withCustomer();
-    const sale = await repo.addTransaction({ kind: 'sale', price_cents: 1500, paid_cents: 1500 });
-    await repo.deleteTransaction(sale.id);
-
-    assert.equal((await repo.listTransactions()).length, 0);
-    assert.equal((await repo.listTransactions({ includeDeleted: true })).length, 1);
-    assert.equal(await repo.getTransaction(sale.id), null);
-  });
-
-  it('rejects an unnamed debt on the edit path too (ADR 002 D5)', async () => {
-    const { customer, repo } = withCustomer();
-    const sale = await repo.addTransaction({
-      kind: 'sale',
-      price_cents: 1500,
-      paid_cents: 900,
-      customer_id: customer.id,
-    });
-    await assert.rejects(
-      () => repo.updateTransaction(sale.id, { customer_id: null }),
-      /needs a customer/,
-    );
-  });
-
-  it('reports months newest first, in local time', async () => {
-    const { repo } = withCustomer();
-    await repo.addTransaction({
-      kind: 'sale',
-      price_cents: 1500,
-      paid_cents: 1500,
-      occurred_at: new Date(2026, 5, 15, 10).toISOString(),
-    });
-    await repo.addTransaction({
-      kind: 'sale',
-      price_cents: 1500,
-      paid_cents: 1500,
-      occurred_at: new Date(2026, 6, 1, 1, 30).toISOString(), // 23:30 UTC on 30 June
-    });
-    assert.deepEqual(await repo.listMonths(), ['2026-07', '2026-06']);
+describe('contract: Dexie repository (IndexedDB)', () => {
+  // A fresh database per test, so no test can see another's rows.
+  let counter = 0;
+  runContractTests(async () => {
+    counter += 1;
+    return createDexieRepository(createDb(`contract-${process.pid}-${counter}`));
   });
 });
