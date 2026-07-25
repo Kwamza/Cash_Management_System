@@ -1,0 +1,104 @@
+import { useState } from 'react';
+
+import useAppData from './hooks/useAppData.js';
+import { monthLabel } from './lib/dates.js';
+import Credit from './screens/Credit.jsx';
+import Home from './screens/Home.jsx';
+import Ledger from './screens/Ledger.jsx';
+import Placeholder from './screens/Placeholder.jsx';
+import Toast, { useToast } from './ui/Toast.jsx';
+
+/** ADR 006 D1 — Home replaces the "Sell" tab; the four-tab structure stands. */
+const TABS = [
+  { id: 'home', label: 'Home', icon: '🏠', title: 'Cash Management System' },
+  { id: 'ledger', label: 'Ledger', icon: '📒', title: 'Ledger' },
+  { id: 'credit', label: 'Credit', icon: '👥', title: 'Credit' },
+  { id: 'summary', label: 'Summary', icon: '📊', title: 'Summary' },
+];
+
+export default function App() {
+  const [tab, setTab] = useState('home');
+  // The Ledger's month lives here so the header can name the month actually
+  // being viewed. Null means "whatever month it is today".
+  const [ledgerMonth, setLedgerMonth] = useState(null);
+  const { data, error, reload } = useAppData();
+  const toast = useToast();
+
+  const active = TABS.find((t) => t.id === tab);
+  const viewedMonth = ledgerMonth ?? data?.month;
+
+  const onSaved = async (message) => {
+    await reload();
+    toast.show(message);
+  };
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-[430px] px-4 pb-28">
+      <header className="pt-4 pb-1">
+        <h1 className="text-xl font-semibold tracking-tight">{active.title}</h1>
+        <p className="mt-0.5 text-sm text-muted">{subtitle(tab, data, viewedMonth)}</p>
+      </header>
+
+      {error ? (
+        <p className="mt-8 text-center text-money-out">Could not load: {error.message}</p>
+      ) : !data ? (
+        <p className="mt-8 text-center text-muted">Loading…</p>
+      ) : (
+        <main>
+          {tab === 'home' ? <Home data={data} onNavigate={setTab} onSaved={onSaved} /> : null}
+
+          {tab === 'ledger' ? (
+            <Ledger
+              data={data}
+              month={viewedMonth}
+              onMonthChange={setLedgerMonth}
+              onSaved={onSaved}
+            />
+          ) : null}
+
+          {tab === 'credit' ? <Credit data={data} onSaved={onSaved} /> : null}
+
+          {tab === 'summary' ? (
+            <Placeholder title="Summary" phase={5}>
+              Month figures and the spreadsheet export — which is also this app's
+              backup, since the data lives only on this phone.
+            </Placeholder>
+          ) : null}
+        </main>
+      )}
+
+      <Toast message={toast.message} />
+
+      <nav
+        className="fixed bottom-0 left-1/2 flex w-full max-w-[430px] -translate-x-1/2 border-t border-line bg-card"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            aria-current={tab === item.id ? 'page' : undefined}
+            className={`flex-1 py-2 pb-2.5 text-[11.5px] font-semibold ${
+              tab === item.id ? 'text-accent' : 'text-muted'
+            }`}
+          >
+            <span className="mb-0.5 block text-xl">{item.icon}</span>
+            {item.label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function subtitle(tab, data, viewedMonth) {
+  if (tab === 'home') return 'Welcome back, Kwamza 👋';
+  if (!data) return '';
+  if (tab === 'credit') {
+    const count = data.balances.length;
+    return count === 0 ? 'Nobody owes you' : `${count} ${count === 1 ? 'customer' : 'customers'} owing`;
+  }
+  // The Ledger can be showing a month other than this one.
+  return monthLabel(tab === 'ledger' ? viewedMonth : data.month);
+}

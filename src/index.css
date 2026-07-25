@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+
+/*
+ * Palette carried over from mockups/mockup.html.
+ * ADR 002 D9 — light and dark, following the OS, built light-first with high
+ * contrast (sunlight readability matters at the counter).
+ */
+
+:root {
+  --app-bg: #f2f4f6;
+  --app-card: #ffffff;
+  --app-ink: #101418;
+  --app-muted: #5c6670;
+  --app-line: #e3e7ea;
+  --app-accent: #0f766e;
+  --app-accent-ink: #ffffff;
+  --app-money-in: #15803d;
+  --app-money-out: #b42318;
+  --app-info: #175cd3;
+  --app-chip: #e8efee;
+  --app-warn-bg: #fef3c7;
+  --app-warn-ink: #92400e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-bg: #0e1214;
+    --app-card: #1a2024;
+    --app-ink: #f2f4f6;
+    --app-muted: #98a2ad;
+    --app-line: #2a3238;
+    --app-accent: #14b8a6;
+    --app-accent-ink: #04211d;
+    --app-money-in: #4ade80;
+    --app-money-out: #f87171;
+    --app-info: #93c5fd;
+    --app-chip: #223432;
+    --app-warn-bg: #3a2f10;
+    --app-warn-ink: #fcd34d;
+  }
+}
+
+/*
+ * `inline` keeps the var() reference in the generated utilities, so
+ * `bg-card` etc. re-resolve when the OS theme flips. Without it Tailwind
+ * would bake in whichever value was current at build time.
+ */
+@theme inline {
+  --color-bg: var(--app-bg);
+  --color-card: var(--app-card);
+  --color-ink: var(--app-ink);
+  --color-muted: var(--app-muted);
+  --color-line: var(--app-line);
+  --color-accent: var(--app-accent);
+  --color-accent-ink: var(--app-accent-ink);
+  --color-money-in: var(--app-money-in);
+  --color-money-out: var(--app-money-out);
+  --color-info: var(--app-info);
+  --color-chip: var(--app-chip);
+  --color-warn-bg: var(--app-warn-bg);
+  --color-warn-ink: var(--app-warn-ink);
+}
+
+html,
+body,
+#root {
+  min-height: 100dvh;
+}
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--app-ink);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Money should never reflow as digits change (ADR 003 D4 display boundary). */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

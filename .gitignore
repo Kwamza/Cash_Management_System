@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+.vite/
+
+# The real ledger from the old terminal app — actual takings and customer
+# debts. Kept on disk as the archive, deliberately never committed.
+transactions.xlsx
+
+# Local machine settings; records the commands run on this machine.
+.claude/settings.local.json

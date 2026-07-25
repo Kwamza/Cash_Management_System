@@ -1,0 +1,193 @@
+/**
+ * Everything computed from the transaction log.
+ *
+ * Balances are derived here, never stored (implementation plan §3.4). ADR 005
+ * D4 lets any entry be edited or deleted, so a cached balance would go stale
+ * the moment a sale's paid amount changed.
+ *
+ * Shared by every repository implementation, so swapping in-memory for Dexie
+ * in Phase 4 cannot change what a balance means.
+ */
+
+/**
+ * @typedef {'sale'|'expense'|'repayment'|'reversal'} TransactionKind
+ *
+ * @typedef {object} Transaction
+ * @property {string} id
+ * @property {string} occurred_at        ISO 8601, UTC
+ * @property {TransactionKind} kind
+ * @property {string} description
+ * @property {number|null} price_cents   sale: item price. otherwise null
+ * @property {number} paid_cents         cash that actually moved
+ * @property {string|null} customer_id
+ * @property {string|null} reverses_id   reversal only
+ * @property {TransactionKind|null} reverses_kind  reversal only
+ * @property {string} recorded_by
+ * @property {string} created_at
+ * @property {string} updated_at
+ * @property {string|null} deleted_at
+ */
+
+/**
+ * Day key in *local* time, e.g. "2026-07-01".
+ *
+ * Deliberately not `occurred_at.slice(0, 10)`: timestamps are stored in UTC and
+ * the shop is at UTC+2, so a sale recorded at 01:00 on the 1st carries a UTC
+ * date of the previous day.
+ *
+ * @param {string|Date} when
+ * @returns {string}
+ */
+export function dayKey(when) {
+  const d = when instanceof Date ? when : new Date(when);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+/**
+ * Month key in local time, e.g. "2026-07".
+ *
+ * Derived from `dayKey` rather than computed separately, so the two can never
+ * disagree about which local day a timestamp falls in.
+ *
+ * @param {string|Date} when
+ * @returns {string}
+ */
+export function monthKey(when) {
+  return dayKey(when).slice(0, 7);
+}
+
+/**
+ * Shortfall on a sale. Floors at zero: an overpayment is change given, not
+ * credit to the customer (ADR 002 D1), so a negative balance is
+ * unrepresentable by construction.
+ */
+export function owedOf(priceCents, paidCents) {
+  return Math.max(0, (priceCents ?? 0) - paidCents);
+}
+
+/** Shortfall on a sale row. Zero for every other kind. */
+export function owedCents(tx) {
+  return tx.kind === 'sale' ? owedOf(tx.price_cents, tx.paid_cents) : 0;
+}
+
+/**
+ * Cash received. A repayment counts as income — the sale it settles only
+ * recorded the cash taken at the time, so there is no double count. This is
+ * the same rule the Excel export uses for the Income column (plan §4.1), which
+ * is what lets the Summary figures and the spreadsheet totals reconcile.
+ */
+export function incomeCents(tx) {
+  if (tx.kind === 'sale' || tx.kind === 'repayment') return tx.paid_cents;
+  if (tx.kind === 'reversal' && (tx.reverses_kind === 'sale' || tx.reverses_kind === 'repayment')) {
+    return tx.paid_cents;
+  }
+  return 0;
+}
+
+/** Cash paid out. */
+export function expenseCents(tx) {
+  if (tx.kind === 'expense') return tx.paid_cents;
+  if (tx.kind === 'reversal' && tx.reverses_kind === 'expense') return tx.paid_cents;
+  return 0;
+}
+
+/** Rows that are live: not soft-deleted (ADR 005 D6). */
+export function live(transactions) {
+  return transactions.filter((tx) => !tx.deleted_at);
+}
+
+/** Ids of rows that some live reversal cancels out. */
+export function reversedIds(transactions) {
+  return new Set(live(transactions).filter((tx) => tx.reverses_id).map((tx) => tx.reverses_id));
+}
+
+/**
+ * Month figures for the Home and Summary screens (ADR 002 D8).
+ *
+ * @param {Transaction[]} transactions already filtered to the period
+ */
+export function summarise(transactions) {
+  const rows = live(transactions);
+  const reversed = reversedIds(rows);
+  const income = rows.reduce((sum, tx) => sum + incomeCents(tx), 0);
+  const expenses = rows.reduce((sum, tx) => sum + expenseCents(tx), 0);
+  return {
+    incomeCents: income,
+    expenseCents: expenses,
+    profitCents: income - expenses,
+    // A reversed sale did not happen, so it is not counted. Without this the
+    // Summary would report a sale alongside the R0 income it nets to.
+    saleCount: rows.filter((tx) => tx.kind === 'sale' && !reversed.has(tx.id)).length,
+    activeDays: new Set(rows.map((tx) => dayKey(tx.occurred_at))).size,
+  };
+}
+
+/**
+ * Outstanding balance per customer, oldest debt first (ADR 002 D6).
+ *
+ * The FIFO allocation is computed for display, not stored — the ADR only
+ * requires that per-sale history stay derivable, which it does from here.
+ *
+ * @param {Transaction[]} transactions
+ * @param {{id: string, name: string}[]} customers
+ * @returns {{customerId: string, name: string, balanceCents: number,
+ *            oldestUnpaidAt: string|null}[]} owing customers, largest first
+ */
+export function customerBalances(transactions, customers) {
+  const rows = live(transactions).filter((tx) => tx.customer_id);
+  const byCustomer = new Map();
+  for (const tx of rows) {
+    if (!byCustomer.has(tx.customer_id)) byCustomer.set(tx.customer_id, []);
+    byCustomer.get(tx.customer_id).push(tx);
+  }
+
+  // Computed over every transaction, not just this customer's, so it agrees
+  // with `summarise`.
+  const reversed = reversedIds(transactions);
+
+  return customers
+    .map((customer) => {
+      const own = (byCustomer.get(customer.id) ?? []).sort((a, b) =>
+        a.occurred_at.localeCompare(b.occurred_at),
+      );
+
+      // Debts, oldest first. A reversed sale never happened.
+      const debts = own
+        .filter((tx) => tx.kind === 'sale' && !reversed.has(tx.id))
+        .map((tx) => ({ at: tx.occurred_at, remaining: owedCents(tx) }))
+        .filter((d) => d.remaining > 0);
+
+      // Repayments net of any that were themselves reversed.
+      let pot = own
+        .filter((tx) => tx.kind === 'repayment' && !reversed.has(tx.id))
+        .reduce((sum, tx) => sum + tx.paid_cents, 0);
+
+      for (const debt of debts) {
+        if (pot <= 0) break;
+        const applied = Math.min(pot, debt.remaining);
+        debt.remaining -= applied;
+        pot -= applied;
+      }
+      // Any leftover `pot` is an overpayment; ignored, per ADR 002 D1's rule
+      // that extra money is change given rather than credit.
+
+      const outstanding = debts.filter((d) => d.remaining > 0);
+      return {
+        customerId: customer.id,
+        name: customer.name,
+        balanceCents: outstanding.reduce((sum, d) => sum + d.remaining, 0),
+        oldestUnpaidAt: outstanding.length ? outstanding[0].at : null,
+      };
+    })
+    .filter((c) => c.balanceCents > 0)
+    .sort((a, b) => b.balanceCents - a.balanceCents);
+}
+
+/** Total owed across every customer — the Home screen's "Owed to you". */
+export function totalOwedCents(transactions, customers) {
+  return customerBalances(transactions, customers).reduce((sum, c) => sum + c.balanceCents, 0);
+}

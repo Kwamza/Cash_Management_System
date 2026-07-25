@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cash Management System — mockup</title>
+<style>
+  /* Throwaway mockup. Nothing here persists; every Save is a toast. */
+  :root{
+    --bg:#f2f4f6; --card:#ffffff; --text:#101418; --muted:#5c6670;
+    --line:#e3e7ea; --accent:#0f766e; --accent-ink:#ffffff;
+    --green:#15803d; --red:#b42318; --blue:#175cd3;
+    --chip:#e8efee; --warn-bg:#fef3c7; --warn-ink:#92400e;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0e1214; --card:#1a2024; --text:#f2f4f6; --muted:#98a2ad;
+      --line:#2a3238; --accent:#14b8a6; --accent-ink:#04211d;
+      --green:#4ade80; --red:#f87171; --blue:#93c5fd;
+      --chip:#22313000; --chip:#223432; --warn-bg:#3a2f10; --warn-ink:#fcd34d;
+    }
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    max-width:430px; margin:0 auto; min-height:100dvh;
+  }
+
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 16px 6px;
+  }
+  header h1{font-size:20px; margin:0; letter-spacing:-.2px}
+  header .sub{color:var(--muted); font-size:13px; margin-top:2px}
+  .gear{background:none; border:none; color:var(--muted); font-size:20px; padding:8px; cursor:pointer}
+
+  main{display:none; padding:8px 14px 110px}
+  main.active{display:block}
+
+  .card{
+    background:var(--card); border:1px solid var(--line);
+    border-radius:16px; padding:14px 16px; margin-bottom:12px;
+  }
+  .stats .row{display:flex; justify-content:space-between; padding:5px 0; font-size:15px}
+  .stats .row b{font-variant-numeric:tabular-nums}
+  .stats .label{color:var(--muted)}
+  .stats .profit{border-top:1px solid var(--line); margin-top:6px; padding-top:10px; font-size:16px}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+
+  .owed{
+    width:100%; display:flex; justify-content:space-between; align-items:center;
+    cursor:pointer; font:inherit; color:inherit; text-align:left;
+  }
+  .owed .amt{font-size:17px; font-weight:700}
+  .owed .chev{color:var(--muted)}
+
+  .presets{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:6px 0 12px}
+  .preset{
+    background:var(--accent); color:var(--accent-ink); border:none; border-radius:18px;
+    font-size:30px; font-weight:800; padding:26px 0; cursor:pointer;
+    letter-spacing:-.5px;
+  }
+  .preset:active{filter:brightness(.9)}
+  .other{
+    width:100%; background:var(--card); color:var(--text); border:1.5px solid var(--line);
+    border-radius:14px; font-size:17px; font-weight:600; padding:14px 0; cursor:pointer;
+  }
+
+  .pick.onpage button{background:var(--card); margin-bottom:0}
+
+  /* tabs */
+  nav{
+    position:fixed; bottom:0; left:50%; transform:translateX(-50%);
+    width:100%; max-width:430px;
+    display:flex; background:var(--card); border-top:1px solid var(--line);
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  nav button{
+    flex:1; background:none; border:none; color:var(--muted);
+    font-size:11.5px; padding:9px 0 10px; cursor:pointer; font-weight:600;
+  }
+  nav button .ic{display:block; font-size:21px; margin-bottom:2px}
+  nav button.active{color:var(--accent)}
+
+  /* lists */
+  .dayhead{color:var(--muted); font-size:12.5px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.4px; margin:16px 4px 6px}
+  .entry{
+    background:var(--card); border:1px solid var(--line); border-radius:14px;
+    padding:12px 14px; margin-bottom:8px; cursor:pointer;
+  }
+  .entry .top{display:flex; justify-content:space-between; align-items:baseline}
+  .entry .desc{font-weight:600; font-size:15px}
+  .entry .amt{font-weight:700; font-variant-numeric:tabular-nums}
+  .entry .note{color:var(--muted); font-size:13px; margin-top:3px}
+  .entry .note .owe{color:var(--red); font-weight:600}
+  .entry .actions{display:none; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--line)}
+  .entry.open .actions{display:flex}
+  .actions button{
+    flex:1; border:1px solid var(--line); background:none; color:var(--text);
+    border-radius:10px; padding:8px 0; font-size:13.5px; font-weight:600; cursor:pointer;
+  }
+  .actions .danger{color:var(--red); border-color:var(--red)}
+
+  .months{display:flex; gap:8px; overflow-x:auto; padding:2px 2px 10px}
+  .mchip{
+    border:1px solid var(--line); background:var(--card); color:var(--muted);
+    border-radius:999px; padding:7px 14px; font-size:13.5px; font-weight:600;
+    white-space:nowrap; cursor:pointer;
+  }
+  .mchip.active{background:var(--text); color:var(--bg); border-color:var(--text)}
+
+  .cust{display:flex; justify-content:space-between; align-items:center;
+    background:var(--card); border:1px solid var(--line); border-radius:14px;
+    padding:13px 14px; margin-bottom:8px}
+  .cust .name{font-weight:600; font-size:15.5px}
+  .cust .since{color:var(--muted); font-size:12.5px; margin-top:2px}
+  .cust .bal{font-weight:800; font-size:16px; color:var(--red); margin-right:12px;
+    font-variant-numeric:tabular-nums}
+  .cust .repay{
+    background:var(--chip); color:var(--accent); border:none; border-radius:10px;
+    padding:9px 14px; font-weight:700; font-size:13.5px; cursor:pointer;
+  }
+  .total-owed{display:flex; justify-content:space-between; font-size:16px}
+  .total-owed b{color:var(--red)}
+
+  .banner{
+    background:var(--warn-bg); color:var(--warn-ink); border-radius:12px;
+    padding:11px 14px; font-size:13.5px; margin-bottom:12px; line-height:1.45;
+  }
+  .exportbtn{
+    width:100%; background:var(--accent); color:var(--accent-ink); border:none;
+    border-radius:14px; font-size:16px; font-weight:700; padding:15px 0; cursor:pointer;
+  }
+  .lastexp{color:var(--muted); font-size:13px; text-align:center; margin-top:8px}
+
+  h3.sec{font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px;
+    margin:18px 4px 8px}
+
+  /* sheets */
+  .backdrop{
+    position:fixed; inset:0; background:rgba(0,0,0,.45); opacity:0; pointer-events:none;
+    transition:opacity .18s;
+  }
+  .backdrop.show{opacity:1; pointer-events:auto}
+  .sheet{
+    position:fixed; bottom:0; left:50%; transform:translate(-50%,105%);
+    width:100%; max-width:430px; background:var(--card);
+    border-radius:22px 22px 0 0; padding:10px 18px calc(20px + env(safe-area-inset-bottom));
+    transition:transform .22s ease; z-index:10; border:1px solid var(--line); border-bottom:none;
+  }
+  .sheet.open{transform:translate(-50%,0)}
+  .grab{width:38px; height:4px; border-radius:2px; background:var(--line); margin:4px auto 14px}
+  .sheet h2{margin:0 0 14px; font-size:18px}
+  .field{display:flex; justify-content:space-between; align-items:center; padding:10px 0; font-size:16px}
+  .field label{color:var(--muted)}
+  .field .val{font-weight:700; font-size:20px; font-variant-numeric:tabular-nums}
+  .field input{
+    width:130px; text-align:right; font-size:20px; font-weight:700;
+    border:1.5px solid var(--accent); border-radius:10px; padding:8px 10px;
+    background:var(--bg); color:var(--text); font-variant-numeric:tabular-nums;
+  }
+  .field input.plain{border-color:var(--line); font-weight:600; font-size:16px}
+  .field input.wide{width:100%; text-align:left}
+  .hr{border-top:1px solid var(--line); margin:6px 0}
+  .owedline .val{color:var(--red)}
+  .changeline .val{color:var(--green)}
+  .custpick{margin:6px 0 2px}
+  .custpick .hint{color:var(--muted); font-size:13px; margin-bottom:8px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chip{
+    border:1.5px solid var(--line); background:none; color:var(--text);
+    border-radius:999px; padding:8px 14px; font-size:14px; font-weight:600; cursor:pointer;
+  }
+  .chip.sel{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}
+  .newcust{margin-top:10px; width:100%; border:1.5px dashed var(--line); background:none;
+    color:var(--text); border-radius:10px; padding:10px; font-size:15px}
+  .btnrow{display:flex; gap:10px; margin-top:18px}
+  .btnrow button{
+    flex:1; border-radius:14px; font-size:16px; font-weight:700; padding:15px 0; cursor:pointer;
+  }
+  .cancel{background:none; border:1.5px solid var(--line); color:var(--text)}
+  .save{background:var(--accent); border:none; color:var(--accent-ink)}
+  .save:disabled{opacity:.4}
+
+  /* keypad */
+  .kpamt{text-align:center; font-size:38px; font-weight:800; padding:6px 0 16px;
+    font-variant-numeric:tabular-nums}
+  .keys{display:grid; grid-template-columns:repeat(3,1fr); gap:10px}
+  .keys button{
+    background:var(--bg); border:1px solid var(--line); color:var(--text);
+    border-radius:14px; font-size:24px; font-weight:600; padding:16px 0; cursor:pointer;
+  }
+
+  /* + picker */
+  .pick{display:flex; flex-direction:column; gap:10px}
+  .pick button{
+    display:flex; align-items:center; gap:14px; text-align:left;
+    background:var(--bg); border:1px solid var(--line); color:var(--text);
+    border-radius:14px; padding:15px 16px; font-size:16px; font-weight:600; cursor:pointer;
+  }
+  .pick .ic{font-size:22px}
+  .pick small{display:block; color:var(--muted); font-weight:500; font-size:13px; margin-top:2px}
+
+  .toast{
+    position:fixed; left:50%; bottom:96px; transform:translateX(-50%) translateY(20px);
+    background:var(--text); color:var(--bg); border-radius:12px; padding:11px 18px;
+    font-size:14px; font-weight:600; opacity:0; transition:all .2s; z-index:20;
+    white-space:nowrap;
+  }
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+  .mocknote{color:var(--muted); font-size:12px; text-align:center; margin-top:22px}
+</style>
+</head>
+<body data-tab="home">
+
+<header>
+  <div>
+    <h1 id="title">Cash Management System</h1>
+    <div class="sub" id="subtitle">Welcome back, Kwamza 👋</div>
+  </div>
+  <button class="gear" onclick="openSheet('settings')" aria-label="Settings">⚙︎</button>
+</header>
+
+<!-- ============ HOME ============ -->
+<main id="home" class="active">
+  <h3 class="sec" style="margin-top:4px">Add transaction</h3>
+  <div class="pick onpage">
+    <button onclick="openSheet('salepick')"><span class="ic">🛒</span><span>Sale<small>Preset amounts, or type another</small></span></button>
+    <button onclick="openSheet('expense')"><span class="ic">🧾</span><span>Expense<small>Stock, airtime, transport…</small></span></button>
+    <button onclick="openRepay()"><span class="ic">🤝</span><span>Repayment<small>Customer pays back credit</small></span></button>
+  </div>
+
+  <h3 class="sec">This month</h3>
+  <div class="card stats">
+    <div class="row"><span class="label">Income</span><b>R2 145</b></div>
+    <div class="row"><span class="label">Expenses</span><b>R310</b></div>
+    <div class="row profit"><span class="label">Profit</span><b class="pos">R1 835</b></div>
+  </div>
+
+  <button class="card owed" onclick="go('credit')">
+    <span>Owed to you</span>
+    <span><span class="amt neg">R126</span> <span class="chev">›</span></span>
+  </button>
+
+  <div class="mocknote">Mockup — nothing is saved</div>
+</main>
+
+<!-- ============ LEDGER ============ -->
+<main id="ledger">
+  <div class="months">
+    <button class="mchip active">July 2026</button>
+    <button class="mchip" onclick="toast('Mockup: would show June')">June 2026</button>
+    <button class="mchip" onclick="toast('Mockup: would show May')">May 2026</button>
+  </div>
+  <div id="ledgerlist"></div>
+  <div class="mocknote">Tap an entry for edit / delete / reverse</div>
+</main>
+
+<!-- ============ CREDIT ============ -->
+<main id="credit">
+  <div class="card total-owed"><span>Total owed to you</span><b>R126</b></div>
+  <div id="custlist"></div>
+</main>
+
+<!-- ============ SUMMARY ============ -->
+<main id="summary">
+  <div class="months">
+    <button class="mchip active">July 2026</button>
+    <button class="mchip" onclick="toast('Mockup: would show June')">June 2026</button>
+  </div>
+  <div class="card stats">
+    <div class="row"><span class="label">Income</span><b>R2 145</b></div>
+    <div class="row"><span class="label">Expenses</span><b>R310</b></div>
+    <div class="row profit"><span class="label">Profit</span><b class="pos">R1 835</b></div>
+  </div>
+  <div class="card stats">
+    <div class="row"><span class="label">Sales recorded</span><b>138</b></div>
+    <div class="row"><span class="label">Active days</span><b>21</b></div>
+    <div class="row"><span class="label">Busiest day</span><b>Sat 12 — 16 sales</b></div>
+    <div class="row"><span class="label">New credit given</span><b class="neg">R66</b></div>
+    <div class="row"><span class="label">Repayments received</span><b class="pos">R45</b></div>
+  </div>
+
+  <h3 class="sec">Backup</h3>
+  <div class="banner">⚠ Last export was 8 days ago — <b>42 entries</b> exist only on this phone.</div>
+  <button class="exportbtn" onclick="toast('Mockup: would download transactions.xlsx')">Export to Excel</button>
+  <div class="lastexp">Last exported Thu 17 July · one sheet per month</div>
+</main>
+
+<nav>
+  <button id="tab-home" class="active" onclick="go('home')"><span class="ic">🏠</span>Home</button>
+  <button id="tab-ledger" onclick="go('ledger')"><span class="ic">📒</span>Ledger</button>
+  <button id="tab-credit" onclick="go('credit')"><span class="ic">👥</span>Credit</button>
+  <button id="tab-summary" onclick="go('summary')"><span class="ic">📊</span>Summary</button>
+</nav>
+
+<div class="backdrop" id="backdrop" onclick="closeSheets()"></div>
+
+<!-- Confirm sheet (ADR 002 D4) -->
+<div class="sheet" id="confirm">
+  <div class="grab"></div>
+  <h2>New sale</h2>
+  <div class="field"><label>Price</label><span class="val" id="c-price">R15</span></div>
+  <div class="field"><label>Paid</label><input id="c-paid" type="number" inputmode="decimal" step="any" oninput="recalc()"></div>
+  <div class="hr"></div>
+  <div class="field owedline" id="owedline"><label>Owed</label><span class="val" id="c-owed">R0</span></div>
+  <div class="field changeline" id="changeline" style="display:none"><label>Change to give</label><span class="val" id="c-change">R0</span></div>
+  <div class="custpick" id="custpick" style="display:none">
+    <div class="hint">Who owes the <b id="c-owed2">R6</b>? (required)</div>
+    <div class="chips" id="custchips"></div>
+    <input class="newcust" id="newcust" placeholder="＋ New customer name" oninput="pickNew()">
+  </div>
+  <div class="btnrow">
+    <button class="cancel" onclick="closeSheets()">Cancel</button>
+    <button class="save" id="c-save" onclick="saveSale()">Save</button>
+  </div>
+</div>
+
+<!-- Sale amount picker (presets moved here from the old Sell screen) -->
+<div class="sheet" id="salepick">
+  <div class="grab"></div>
+  <h2>New sale</h2>
+  <div class="presets">
+    <button class="preset" onclick="startSale(1500)">R15</button>
+    <button class="preset" onclick="startSale(3000)">R30</button>
+    <button class="preset" onclick="startSale(4500)">R45</button>
+    <button class="preset" onclick="startSale(6000)">R60</button>
+  </div>
+  <button class="other" onclick="openKeypad('sale')">Other amount</button>
+</div>
+
+<!-- Keypad -->
+<div class="sheet" id="keypad">
+  <div class="grab"></div>
+  <h2 id="kp-title">Sale — other amount</h2>
+  <div class="kpamt" id="kp-amt">R0</div>
+  <div class="keys">
+    <button onclick="kp(1)">1</button><button onclick="kp(2)">2</button><button onclick="kp(3)">3</button>
+    <button onclick="kp(4)">4</button><button onclick="kp(5)">5</button><button onclick="kp(6)">6</button>
+    <button onclick="kp(7)">7</button><button onclick="kp(8)">8</button><button onclick="kp(9)">9</button>
+    <button onclick="kpBack()">⌫</button><button onclick="kp(0)">0</button><button onclick="kpOk()">OK</button>
+  </div>
+</div>
+
+<!-- Expense -->
+<div class="sheet" id="expense">
+  <div class="grab"></div>
+  <h2>New expense</h2>
+  <div class="field"><input class="plain wide" id="e-desc" placeholder="Description (e.g. Stock)"></div>
+  <div class="field"><label>Amount</label><input id="e-amt" type="number" inputmode="decimal" placeholder="R"></div>
+  <div class="btnrow">
+    <button class="cancel" onclick="closeSheets()">Cancel</button>
+    <button class="save" onclick="toast('Mockup: expense saved'); closeSheets()">Save</button>
+  </div>
+</div>
+
+<!-- Repayment -->
+<div class="sheet" id="repay">
+  <div class="grab"></div>
+  <h2>Repayment</h2>
+  <div class="custpick">
+    <div class="hint">Customer</div>
+    <div class="chips" id="repaychips"></div>
+  </div>
+  <div class="field" style="margin-top:8px"><label>Amount</label><input id="r-amt" type="number" inputmode="decimal" placeholder="R"></div>
+  <div class="btnrow">
+    <button class="cancel" onclick="closeSheets()">Cancel</button>
+    <button class="save" onclick="toast('Mockup: repayment saved — oldest debt first'); closeSheets()">Save</button>
+  </div>
+</div>
+
+<!-- Settings (ADR 004 D3) -->
+<div class="sheet" id="settings">
+  <div class="grab"></div>
+  <h2>Settings</h2>
+  <div class="hint" style="color:var(--muted); font-size:13.5px; margin-bottom:8px">Preset buttons (fixed positions)</div>
+  <div class="field"><label>Button 1</label><input class="plain" value="15" type="number"></div>
+  <div class="field"><label>Button 2</label><input class="plain" value="30" type="number"></div>
+  <div class="field"><label>Button 3</label><input class="plain" value="45" type="number"></div>
+  <div class="field"><label>Button 4</label><input class="plain" value="60" type="number"></div>
+  <div class="btnrow">
+    <button class="cancel" onclick="closeSheets()">Close</button>
+    <button class="save" onclick="toast('Mockup: presets saved'); closeSheets()">Save</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ---- fake data (money in integer cents, per ADR 003 D4) ----
+const customers = [
+  {name:'Sipho',  bal:5100, since:'owing since 12 Jul'},
+  {name:'Naledi',  bal:3000, since:'owing since 18 Jul'},
+  {name:'Kagiso',  bal:2100, since:'owing since 5 Jul'},
+  {name:'Lerato',  bal:1500, since:'owing since 21 Jul'},
+  {name:'Bongi',  bal:900,  since:'owing since 24 Jul'},
+];
+
+const days = [
+  {d:'Friday 25 July', items:[
+    {desc:'Sale', amt:1500, kind:'sale'},
+    {desc:'Sale', amt:3000, kind:'sale'},
+    {desc:'Sale', amt:1500, kind:'partial', paid:900, cust:'Bongi'},
+    {desc:'Sale', amt:1500, kind:'sale'},
+  ]},
+  {d:'Thursday 24 July', items:[
+    {desc:'Sale', amt:6000, kind:'sale'},
+    {desc:'Naledi repaid', amt:1500, kind:'repay'},
+    {desc:'Stock — bread & sweets', amt:25000, kind:'expense'},
+    {desc:'Sale', amt:1500, kind:'sale'},
+    {desc:'Sale', amt:4500, kind:'sale'},
+  ]},
+  {d:'Wednesday 23 July', items:[
+    {desc:'Sale', amt:1500, kind:'sale'},
+    {desc:'Sale', amt:1500, kind:'sale'},
+    {desc:'Sale', amt:3000, kind:'partial', paid:1500, cust:'Lerato'},
+    {desc:'Airtime', amt:6000, kind:'expense'},
+    {desc:'Sale', amt:9000, kind:'sale'},
+  ]},
+];
+
+const R = c => 'R' + (c/100).toLocaleString('en-ZA', {maximumFractionDigits:2}).replace(',', ' ');
+
+// ---- tabs ----
+const titles = {home:'Cash Management System', ledger:'Ledger', credit:'Credit', summary:'Summary'};
+const subs   = {home:'Welcome back, Kwamza 👋', ledger:'Friday 25 July 2026', credit:'5 customers owing', summary:'July 2026'};
+function go(t){
+  document.body.dataset.tab = t;
+  document.querySelectorAll('main').forEach(m => m.classList.toggle('active', m.id===t));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.id==='tab-'+t));
+  document.getElementById('title').textContent = titles[t];
+  document.getElementById('subtitle').textContent = subs[t];
+  closeSheets();
+}
+
+// ---- sheets ----
+function openSheet(id){
+  closeSheets();
+  document.getElementById('backdrop').classList.add('show');
+  document.getElementById(id).classList.add('open');
+}
+function closeSheets(){
+  document.getElementById('backdrop').classList.remove('show');
+  document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open'));
+}
+
+// ---- confirm sheet ----
+let price = 0, selCust = null;
+function startSale(cents){
+  price = cents; selCust = null;
+  document.getElementById('c-price').textContent = R(cents);
+  const paid = document.getElementById('c-paid');
+  paid.value = cents/100;
+  document.getElementById('newcust').value = '';
+  renderChips('custchips', pickCust);
+  recalc();
+  openSheet('confirm');
+  paid.focus(); paid.select();
+}
+function recalc(){
+  const paidR = parseFloat(document.getElementById('c-paid').value || 0);
+  const paidC = Math.round(paidR*100);
+  const owed = Math.max(0, price - paidC);
+  const change = Math.max(0, paidC - price);
+  document.getElementById('c-owed').textContent = R(owed);
+  document.getElementById('c-owed2').textContent = R(owed);
+  document.getElementById('owedline').style.display = change>0 ? 'none' : 'flex';
+  document.getElementById('changeline').style.display = change>0 ? 'flex' : 'none';
+  document.getElementById('c-change').textContent = R(change);
+  document.getElementById('custpick').style.display = owed>0 ? 'block' : 'none';
+  // ADR 002 D5: unpaid balance requires a customer
+  document.getElementById('c-save').disabled = owed>0 && !selCust;
+}
+function renderChips(el, onpick){
+  document.getElementById(el).innerHTML = customers.map(c =>
+    `<button class="chip" onclick="${onpick.name}(this,'${c.name}')">${c.name}</button>`).join('');
+}
+function pickCust(btn, name){
+  selCust = name;
+  document.getElementById('newcust').value = '';
+  document.querySelectorAll('#custchips .chip').forEach(c => c.classList.toggle('sel', c===btn));
+  recalc();
+}
+function pickNew(){
+  const v = document.getElementById('newcust').value.trim();
+  selCust = v || null;
+  document.querySelectorAll('#custchips .chip').forEach(c => c.classList.remove('sel'));
+  recalc();
+}
+function saveSale(){
+  const owed = document.getElementById('c-owed').textContent;
+  toast(selCust && owed !== 'R0'
+    ? `Mockup: sale saved — ${selCust} owes ${owed}`
+    : 'Mockup: sale saved');
+  closeSheets();
+}
+
+// ---- keypad ----
+let kpVal = 0;
+function openKeypad(){ kpVal = 0; kpDraw(); openSheet('keypad'); }
+function kp(d){ if(kpVal < 100000) kpVal = kpVal*10 + d; kpDraw(); }
+function kpBack(){ kpVal = Math.floor(kpVal/10); kpDraw(); }
+function kpDraw(){ document.getElementById('kp-amt').textContent = 'R' + kpVal; }
+function kpOk(){ if(kpVal>0){ closeSheets(); startSale(kpVal*100); } }
+
+// ---- repayment ----
+function openRepay(){
+  renderChips('repaychips', pickRepay);
+  document.getElementById('repaychips').innerHTML = customers.map(c =>
+    `<button class="chip" onclick="pickRepay(this)">${c.name} · ${R(c.bal)}</button>`).join('');
+  openSheet('repay');
+}
+function pickRepay(btn){
+  document.querySelectorAll('#repaychips .chip').forEach(c => c.classList.toggle('sel', c===btn));
+}
+
+// ---- ledger render ----
+function renderLedger(){
+  document.getElementById('ledgerlist').innerHTML = days.map(day =>
+    `<div class="dayhead">${day.d}</div>` + day.items.map(e => {
+      let amt, note = '';
+      if(e.kind==='sale'){ amt = `<span class="pos">+${R(e.amt)}</span>`; }
+      else if(e.kind==='partial'){
+        amt = `<span class="pos">+${R(e.paid)}</span>`;
+        note = `<div class="note">Price ${R(e.amt)} · paid ${R(e.paid)} · <span class="owe">${e.cust} owes ${R(e.amt-e.paid)}</span></div>`;
+      }
+      else if(e.kind==='expense'){ amt = `<span class="neg">−${R(e.amt)}</span>`; }
+      else { amt = `<span style="color:var(--blue)">+${R(e.amt)}</span>`; note = `<div class="note">Repayment — reduces balance, oldest first</div>`; }
+      return `<div class="entry" onclick="this.classList.toggle('open')">
+        <div class="top"><span class="desc">${e.desc}</span><span class="amt">${amt}</span></div>${note}
+        <div class="actions">
+          <button onclick="event.stopPropagation(); toast('Mockup: edit')">Edit</button>
+          <button onclick="event.stopPropagation(); toast('Mockup: reversal entry written')">Reverse</button>
+          <button class="danger" onclick="event.stopPropagation(); toast('Mockup: deleted')">Delete</button>
+        </div>
+      </div>`;
+    }).join('')
+  ).join('') + `<div class="mocknote">… 96 earlier entries this month</div>`;
+}
+
+// ---- credit render ----
+function renderCredit(){
+  document.getElementById('custlist').innerHTML = customers.map(c =>
+    `<div class="cust">
+      <div><div class="name">${c.name}</div><div class="since">${c.since}</div></div>
+      <div style="display:flex; align-items:center">
+        <span class="bal">${R(c.bal)}</span>
+        <button class="repay" onclick="openRepay()">Repay</button>
+      </div>
+    </div>`).join('');
+}
+
+// ---- toast ----
+let toastT;
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('show'), 1900);
+}
+
+renderLedger();
+renderCredit();
+</script>
+</body>
+</html>

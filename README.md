@@ -1,0 +1,124 @@
+# Cash Management System
+
+A mobile-first web app for recording shop sales, expenses and customer credit
+from a phone, at the counter. It replaces `Budget.py`, a terminal program that
+could only run on the machine holding `transactions.xlsx`.
+
+**All data lives on the phone. There is no server and no login.** The
+spreadsheet export is the backup.
+
+---
+
+## The idea in one paragraph
+
+The shop's activity is extremely lopsided: **82% of all entries are a single
+action — a small sale — repeated 5 to 16 times a day**, almost always a multiple
+of R15. Everything else (expenses, credit, repayments) is rare by comparison. So
+the app is built around making that one action fast, and treats the rest as
+ordinary forms.
+
+A sale records **price and amount paid separately**. The difference becomes debt
+against a named customer, which is how the shop actually runs — and something
+the old program could not express.
+
+## Screens
+
+| Tab | What it does |
+|---|---|
+| **Home** | Record a sale, expense or repayment · this month's income, expenses and profit · total owed to you |
+| **Ledger** | Every entry, grouped by day and filtered by month, with edit / reverse / delete |
+| **Credit** | Who owes what, largest first, with repayments applied oldest-debt-first |
+| **Summary** | Month figures and the spreadsheet export *(Phase 5)* |
+
+## Running it
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+To use it on your phone while developing — same wifi, and the page hot-reloads
+as you edit:
+
+```bash
+npm run dev:phone
+```
+
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `npm test` | Run the test suite (79 tests, no watch mode) |
+| `npm run build` | Production build into `dist/` |
+| `npm run preview` | Serve the production build locally |
+
+Development loads fabricated seed data so the screens have something to show.
+Add `?empty` to the URL to see the first-run state a real user gets, since the
+app ships with an empty database.
+
+## How it is built
+
+React 18 + Vite + Tailwind, in **plain JavaScript** — the owner reads and
+modifies this code personally, and TypeScript was judged to cut against that.
+Money safety is bought instead with a single conversion module and tests.
+
+```
+src/
+  data/          the only code that touches storage
+    repository.js      the boundary every screen reads and writes through
+    memoryRepository.js  current implementation (Dexie replaces it in Phase 4)
+    derive.js          balances, income, FIFO — computed, never stored
+    rows.js            row construction and the rules that must always hold
+    seed.js            fabricated development data
+  features/      entry flows: sale, expense, repayment, edit
+  screens/       Home, Ledger, Credit
+  hooks/         data loading
+  lib/           money, dates, ids
+  ui/            bottom sheet, toast
+```
+
+Three rules the code is organised around:
+
+- **Money is integer cents, everywhere.** `lib/money.js` is the only place cents
+  become Rand. Nothing else multiplies or divides by 100.
+- **Balances are derived, never stored.** Any entry can be edited, so a cached
+  balance would go stale the moment an amount changed.
+- **Screens never touch storage.** Everything goes through `repository.js`, which
+  is what makes swapping the storage engine a one-file change.
+
+## Decision records
+
+Every non-obvious choice is written down in [`docs/`](docs/README.md), including
+the ones that were later reversed and why. Start with
+[docs/README.md](docs/README.md) — but note that **ADR 005 removed the backend**
+and **ADR 006 replaced the home screen**, so ADRs 001–004 describe things that no
+longer exist. The supersession notes say which.
+
+Implementation progress lives in
+[docs/planning/implementation-status.md](docs/planning/implementation-status.md).
+
+| Phase | | |
+|---|---|---|
+| 1 | Foundation — money, repository, derivations | ✅ |
+| 2 | Home and the sale flow | ✅ |
+| 3 | Ledger and Credit | ✅ |
+| 4 | Persistence (Dexie / IndexedDB) | — |
+| 5 | Summary and spreadsheet export | — |
+| 6 | Installable app, settings, deploy | — |
+
+> **Not yet a real ledger.** Until Phase 4, data is held in memory and disappears
+> on refresh. Until Phase 5 there is no export, and the export is the only way
+> data leaves the phone — so don't record real takings before then.
+
+## The old program
+
+`Budget.py`, `excel.py` and `transactions.xlsx` are the original terminal app and
+its data, kept as an archive. **No historical data is migrated** — the new
+database starts empty, a decision recorded in ADR 003 D7 along with what that
+costs.
+
+`mockups/mockup.html` is a throwaway single-file design mockup, kept because it
+is the visual reference the build followed.

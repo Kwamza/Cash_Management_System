@@ -1,0 +1,317 @@
+# Implementation Status
+
+**Tracks:** [implementation-plan.md](implementation-plan.md)
+**Last updated:** 2026-07-25 — Phases 1, 2 and 3 complete and reviewed.
+ADRs 007 and 008 accepted and implemented; no open items remain.
+**79 tests passing.**
+
+Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
+`[-]` dropped
+
+---
+
+## Overall
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Decisions before Phase 1 | `[x]` 1 / 3 decided, 2 deferred |
+| 1 | Foundation | `[x]` 5 / 5 |
+| 2 | Home and the sale flow | `[x]` 6 / 6 |
+| 3 | Ledger and Credit | `[x]` 9 / 9 |
+| 4 | Persistence | `[ ]` 0 / 4 |
+| 5 | Summary and export | `[ ]` 0 / 3 |
+| 6 | PWA, settings, deploy | `[ ]` 0 / 4 |
+
+**Current phase:** 4 — Persistence (Dexie swap).
+
+All three Home actions are now real. Nothing is stubbed.
+
+---
+
+## Phase 0 — Decisions before Phase 1
+
+| | Item | Recommendation | Decided |
+|---|---|---|---|
+| `[x]` | JavaScript or TypeScript | Plain JavaScript | **Plain JavaScript**, 2026-07-25 |
+| `[~]` | PIN gate in v1? | No | deferred — not needed before Phase 6 |
+| `[~]` | `.xlsx` importer in v1? | No | deferred — not needed before Phase 5 |
+
+---
+
+## Phase 1 — Foundation ✅
+
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | Vite + React 18 + Tailwind scaffold; light/dark from system | `vite.config.js`, `src/index.css` | ADR 003 D1, 002 D9 |
+| `[x]` | Money module — `toCents` / `toRand` / `formatRand` / `parseRandInput` | `src/lib/money.js` | ADR 003 D4 |
+| `[x]` | Repository interface (the only module touching storage) | `src/data/repository.js` | ADR 005 D6 |
+| `[x]` | In-memory repository implementation | `src/data/memoryRepository.js` | — |
+| `[x]` | Seed script — 28 days of plausible activity | `src/data/seed.js` | plan §5 Phase 1 |
+
+Supporting modules not itemised in the plan: `src/lib/id.js` (UUIDs),
+`src/data/derive.js` (balances, income, FIFO), `src/data/rows.js` (row
+construction + invariants). Derivations and invariants live outside the
+repository implementations deliberately, so the Phase 4 swap cannot change what
+a balance means.
+
+**Exit criteria — met:**
+
+- `npm run dev` serves the themed shell; verified in light and dark.
+- Seeded repository queryable as `repo` in the console.
+- **71 tests passing** (`npm test`) across money, invariants, reversals,
+  ADR 007 freezing, ADR 008 customer/seed rules, soft-delete write guards,
+  local-time bucketing, summaries, FIFO balances and repository write paths.
+- Verified in-browser: `totalOwed` matches the sum of balances; month summary
+  reconciles against a hand sum; a reversal exactly restores the prior balance;
+  soft-deleted rows disappear from reads but persist with `includeDeleted`;
+  `findOrCreateCustomer` matches an existing customer regardless of case or
+  surrounding spaces (ADR 001 D3);
+  a sale with an unpaid balance and no customer is rejected (ADR 002 D5).
+
+---
+
+## Phase 2 — Home and the sale flow ✅
+
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | Four-tab shell — Home · Ledger · Credit · Summary | `src/App.jsx` | ADR 006 D1 |
+| `[x]` | Home: Add transaction → This month → Owed to you | `src/screens/Home.jsx` | ADR 006 D2, 002 D8 |
+| `[x]` | Sale sheet with four presets + Other amount | `src/features/sale/SaleFlow.jsx` | ADR 006 D3, 004 D3 |
+| `[x]` | Keypad replacing the sale sheet in place | same file, one `<Sheet>` | ADR 004 D4, 006 D3 |
+| `[x]` | Confirm sheet — editable Paid, live owed / change | same file | ADR 002 D4, D1 |
+| `[x]` | Customer required while `owed > 0`; inline create | same file | ADR 002 D5, 001 D3 |
+
+Supporting: `src/ui/Sheet.jsx` (bottom sheet), `src/ui/Toast.jsx`,
+`src/hooks/useAppData.js` (single load point), `src/screens/Placeholder.jsx`
+(Ledger/Credit/Summary until Phases 3 and 5).
+
+**Exit criteria — met, verified by driving the live app:**
+
+- Routine sale is **Sale → R15 → Save**; income rose R15, toast shown, Home
+  figures refreshed.
+- Partial payment (R15 item, R9 paid — ADR 002 D1's worked example) shows
+  `Owed R6`, asks "Who owes the R6? (required)", and **Save stays disabled
+  until a customer is named**. Owed rose R6; toast named the customer.
+- Overpayment (R20 for R15) shows **Change to give R5**, asks for no customer,
+  and creates no credit.
+- Presets read from `settings.preset_cents`, not hardcoded.
+- Keypad replaces the amount step **in place** — one sheet in the DOM
+  throughout, per ADR 006 D3.
+- All four tabs switch with correct headers; "Owed to you" navigates to Credit.
+- Light and dark both resolve correctly.
+- 63 tests passing; production build clean.
+
+### Defects found and fixed during Phase 2
+
+| Defect | Fix |
+|---|---|
+| **Overpayment inflated income.** R20 handed over for a R15 item stored `paid_cents: 2000`, so income rose R20 rather than the R15 actually kept — and would have disagreed with the export, which writes the price (plan §4.1), breaking Phase 5's reconciliation criterion. ADR 002 D1 says overpayment is "not modelled". | `normaliseSale` clamps paid to price on both create and edit paths. The confirm sheet still shows "Change to give" — that is a prompt for the counter, not a stored fact. |
+| **Keypad cross-animated with the amount sheet.** Two `<Sheet>` elements briefly co-existed, contradicting ADR 006 D3's "replaces that sheet in place". | Reduced to a single `<Sheet>` whose contents swap by step. |
+| **Sale flow could reopen on a stale step.** Reset ran from an effect on `active`; a close and reopen batched into one render leaves the prop unchanged, so the effect never fires. | The flow is remounted with a fresh `key` on every open — structural rather than effect-driven. Covered by a regression test that cancels and reopens in the same tick. |
+
+---
+
+## Phase 3 — Ledger and Credit ✅
+
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | Ledger: month chips, day grouping, entry rows | `src/screens/Ledger.jsx` | ADR 001 D5 |
+| `[x]` | Partial sale shown as one entry with price/paid/owed | same | ADR 002 D1 |
+| `[x]` | Entry actions Edit · Reverse · Delete on ordinary rows | same + `features/ledger/EditSheet.jsx` | ADR 005 D4 |
+| `[x]` | Reversal pair restrictions, with the reason shown | same | ADR 007 D1, D2 |
+| `[x]` | Reversals visually paired with their source | same | ADR 004 D2 (surviving consequence) |
+| `[x]` | Credit tab — derived balances, largest first | `src/screens/Credit.jsx` | ADR 001 D3, plan §3.4 |
+| `[x]` | Repayment sheet with FIFO application | `features/repayment/RepaymentSheet.jsx` | ADR 002 D6 |
+| `[x]` | Expense entry (was stubbed in Phase 2) | `features/expense/ExpenseSheet.jsx` | ADR 006 D2 |
+| `[x]` | Empty states for all four tabs | across screens | ADR 003 D7 |
+
+Supporting: `src/hooks/useMonthTransactions.js` (per-month slice, keyed to
+`useAppData`'s `version` so a write on one screen refreshes another),
+`src/lib/dates.js` (local-time display formatting).
+
+**Exit criteria — met, verified by driving the live app:**
+
+- **Editing a sale's paid amount moved the Credit balance immediately.** Naledi's
+  partial sale edited R9 → R12; her balance went R6 → R3 and the total R127 →
+  R124, with nothing cached.
+- Ledger groups by local day, filters by month chip, and shows a partial sale as
+  **one row**: "Price R15 · paid R9 · Naledi owes R6".
+- Ordinary rows offer Edit · Reverse · Delete. A **reversed** row offers none,
+  is struck through, badged, and explains why. A **reversal** offers only
+  "Undo reversal" (ADR 007 D2) — verified that undoing it restored the source
+  and its three actions.
+- Repayment applied oldest-debt-first: Sipho R52 → R42 on a R10 payment, and
+  "owing since" moved 2 Jul → 7 Jul as the oldest debts cleared.
+- Expense entry adds to the month's expenses and Home's figures.
+- First-run path works with **no customers yet**: Save stays blocked on a
+  partial sale until a name is typed, which creates the customer inline.
+- Empty states verified on all four tabs via `?empty`.
+- Light and dark both resolve; no console errors. 79 tests passing; build clean.
+
+### Corrections made during Phase 3
+
+| Issue | Fix |
+|---|---|
+| **Reversal pairing text was positionally wrong.** It read "Cancels the entry above it", but reversals carry the time they were written, so they sort to the top of a newest-first list and sit *above* their source — often not adjacent at all. | The reversal now names its source and date ("Cancels \\"Sale\\" from 25 Jul"); the frozen-row text no longer refers to position either. |
+| `RepaymentSheet` divided by 100 directly, bypassing the single conversion boundary ADR 003 D4 exists to enforce. | Uses `toRand`. |
+| Ledger recomputed `reversedIds` and searched the row list per entry — two whole-list scans per row, on months well over a hundred entries. | Both hoisted to once per render. |
+
+**Dev affordance added:** `?empty` loads the first-run empty state in dev
+(`src/main.jsx`). The app ships empty under ADR 003 D7, so that state is what a
+real user sees on day one and needs to be viewable.
+
+### Phase 3 review — findings, all fixed
+
+Reviewed against ADRs 001–008. All reproduced by execution before being fixed.
+
+| | Finding | Resolution |
+|---|---|---|
+| `[x]` | **Repayment overpayment inflated income and broke the export.** R20 against a R6 debt recorded income R29 instead of R15, and drove the export's Loan column to −R14 — the spreadsheet would have read as the shop owing the customer. | `normaliseRepayment` caps a repayment at the outstanding balance. Applied in the repository, since the cap needs the derived balance. Both sheets now show "Change to give". |
+| `[x]` | Ledger header named the current month, not the month being viewed | Selected month lifted to `App`; the header follows it |
+| `[x]` | `rand * 100` in `SaleFlow` converted Rand to cents outside the money module (ADR 003 D4) | Uses `toCents` |
+| `[x]` | Edit sheet clamped an overpayment silently, while the sale sheet explains it | Shows "Change to give", matching the sale sheet |
+| `[x]` | `useMonthTransactions` had no `.catch()` — a failed read left the screen on "Loading…" forever | Returns `{rows, error}`; the Ledger surfaces the failure |
+| `[x]` | Deleting a month's last entry made its chip vanish while still selected | Current and viewed months always get a chip |
+
+The first finding is the same defect class as the Phase 2 sale overpayment,
+in the path Phase 3 added — worth noting that fixing a rule for one transaction
+kind did not fix it for the others.
+
+---
+
+## Phase 4 — Persistence
+
+| | Task | Governing decision |
+|---|---|---|
+| `[ ]` | Dexie schema per plan §3 | ADR 005 D1 |
+| `[ ]` | Swap in-memory → Dexie **with zero screen edits** | ADR 005 D6 |
+| `[ ]` | Soft delete; all reads filter `deleted_at` | ADR 005 D6 |
+| `[ ]` | `navigator.storage.persist()` + verify the grant | plan §7 |
+
+**Exit:** seed data off; hand-entered data survives a phone restart.
+
+> If any screen needs editing during the swap, the Phase 1 repository boundary
+> was wrong. Fix the boundary, not the screen.
+
+---
+
+## Phase 5 — Summary and export
+
+| | Task | Governing decision |
+|---|---|---|
+| `[ ]` | Summary tab figures | ADR 002 D8 |
+| `[ ]` | SheetJS `.xlsx` export per plan §4 | ADR 003 D5, 001 D5 |
+| `[ ]` | `last_exported_at` tracking + dismissible nudge | ADR 005 D3 |
+
+**Exit:** generated `.xlsx` opens in the archive's layout; Income/Loan totals
+reconcile against the Credit tab.
+
+> **GATE — no real shop transactions before this phase ships.** Until export
+> works, the data cannot leave the phone.
+
+---
+
+## Phase 6 — PWA, settings, deploy
+
+| | Task | Governing decision |
+|---|---|---|
+| `[ ]` | Manifest, icons, service worker (app shell) | ADR 001 D1 |
+| `[ ]` | Settings screen — edit four preset values | ADR 004 D3 |
+| `[ ]` | Deploy static build to Vercel | ADR 003 D6, 005 D2 |
+| `[ ]` | Install to home screen; verify in airplane mode | ADR 005 D1 |
+
+**Exit:** runs from the home screen with no network; a changed preset survives a
+restart.
+
+---
+
+## Deferred — not in v1
+
+| Item | Source |
+|---|---|
+| `.xlsx` importer / restore path | ADR 005 D3, open item |
+| PIN or biometric gate | ADR 005 D5, open item |
+| Export nudge cadence tuning | ADR 005 open item |
+| Supabase backend | ADR 005 D6 — five-step path recorded |
+| Per-product analytics | ADR 002 D3 |
+| Quantity stepper / units sold | ADR 004 D4 |
+| Trend charts | ADR 002 D8 |
+| Today-only dashboard block | ADR 002 D8 |
+
+---
+
+## Decision log
+
+Changes made during implementation that alter an ADR. Anything landing here
+needs a new ADR before it is built.
+
+| Date | Change | ADR |
+|---|---|---|
+| 2026-07-25 | Editing or deleting a reversed row desynchronised it from its reversal, corrupting income/expense figures. Fixing it narrows the freedom ADR 005 D4 granted. | **[ADR 007](../007-reversal-pairs-are-frozen.md) — accepted and implemented** |
+
+---
+
+## Phase 1 review — findings
+
+Reviewed against ADRs 001–006 on 2026-07-25. All findings reproduced by
+execution before being recorded.
+
+| | Finding | Resolution |
+|---|---|---|
+| `[x]` | Editing or deleting a reversed row corrupts income (`R1` instead of `R0`; deletion gives **−R9**) | ADR 007 accepted; guards implemented in `rows.js`, applied by the repository, 9 tests |
+| `[x]` | `activeDays` bucketed on the UTC date while `monthKey` used local time | `dayKey` added; `monthKey` now derives from it, so they cannot disagree |
+| `[x]` | Export counter only incremented on add, missing edits/deletes/reversals | Renamed `changes_since_export`; every mutation counts |
+| `[x]` | `balanceDeltaCents` was dead code duplicating the live FIFO logic | Removed; its tests retargeted onto `summarise`/`totalOwedCents` |
+| `[x]` | `saleCount` counted reversed sales, reporting "1 sale" beside R0 income | Reversed sales excluded; shared `reversedIds` helper |
+| `[x]` | `customer_id` dropped on fully-paid sales at create but not on edit — a rule no ADR states | [ADR 008 D1](../008-open-items-resolved.md) — attached only while a balance exists; one `saleCustomer` function serves both paths |
+| `[x]` | Seed data reused real customers' names against fabricated balances | [ADR 008 D2](../008-open-items-resolved.md) — replaced with invented names that appear nowhere in the archive |
+
+**No findings remain open.**
+
+## Phase 1 review — second pass (post ADR 007/008)
+
+Phase 1's files changed after the first review — ADR 007's guards, ADR 008's
+rules and Phase 2's overpayment clamp all landed in `rows.js` and `derive.js` —
+so it was reviewed again against ADRs 001–008. All findings reproduced by
+execution; **all six fixed.**
+
+| | Finding | Resolution |
+|---|---|---|
+| `[x]` | **Reversing a soft-deleted row orphaned the reversal**, driving expenses to −R50. ADR 007 guarded reverse-then-delete but not delete-then-reverse. | Write paths resolve rows through `findLiveIndex`, which rejects deleted rows |
+| `[x]` | `updateTransaction` / `deleteTransaction` / `reverseTransaction` ignored `deleted_at`, while `getTransaction` returned null — read and write sides disagreed about what existed | Same fix; read and write sides now agree |
+| `[x]` | `recorded_by` could be overwritten by an edit patch, undermining ADR 001 D6's no-backfill intent | Frozen alongside `id`, `kind` and the reversal linkage |
+| `[x]` | `customers.name_key` uniqueness was convention (only `findOrCreateCustomer` creates), not constraint — plan §3.2 says "unique index" | Phase 4 now explicitly required to declare the Dexie unique index (plan §3.2, §5 Phase 4) |
+| `[x]` | `settings` carried no `created_at` / `updated_at`, unlike the other two tables | `buildSettings` stamps both; `saveSettings` preserves `created_at` |
+| `[x]` | `changes_since_export` stayed 0 after seeding 107 rows — correct, but undocumented | Intent recorded where the field is defined: the counter measures unexported *work*, and seed rows are not work |
+
+**ADR 002 D9 "high contrast" — now verified.** WCAG ratios measured for eight
+foreground/background pairs in both themes; all pass AA. Body text 16.8:1
+(light) and 17.1:1 (dark); weakest semantic colour 5.0:1. This closes an item
+flagged unverified in the first review.
+
+No new ADR was required — finding 1 implements ADR 007's existing intent rather
+than narrowing anything further.
+
+---
+
+## Plan refinements
+
+Changes to the implementation plan that do not touch any ADR. Plan updated to
+match in each case.
+
+| Date | Refinement | Why |
+|---|---|---|
+| 2026-07-25 | `reverses_kind` column added to `transactions` (plan §3.1) | Lets a reversal be interpreted without loading the row it reverses; keeps `derive.js` free of lookups |
+| 2026-07-25 | Repository gains `getTransaction`, `listMonths`, `totalOwedCents`, `monthSummary` (plan §5) | Keeps data assembly out of components; all trivial in Dexie |
+| 2026-07-25 | Every repository method is async, including in-memory | IndexedDB cannot answer synchronously — required for a zero-edit Phase 4 swap |
+
+---
+
+## Notes
+
+| Date | Note |
+|---|---|
+| 2026-07-25 | ADRs 001–006 complete, no open items block the build. Mockup at `mockups/mockup.html` is the design reference. |
+| 2026-07-25 | `toCents` needs two rounding steps, not one. `15.15 * 100` is `1514.9999999999998` and `1.005 * 100` is `100.49999999999999`; a single `Math.round` fixes the first and silently loses a cent on the second. Caught by a test. |
+| 2026-07-25 | Seed default is 101, chosen so the *current* month contains expenses, repayments and partial payments. The underlying rates still match ADR 002 — expenses are rare enough that some seeds yield a month with none, leaving screens untestable. |
+| 2026-07-25 | `newId()` falls back to `crypto.getRandomValues` because `crypto.randomUUID` is undefined outside a secure context — i.e. exactly when loading `npm run dev:phone` on a phone over the LAN. |
