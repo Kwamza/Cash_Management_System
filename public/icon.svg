@@ -1,0 +1,21 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Cash Management System">
+  <!--
+    Source for every generated icon (pwa-*.png, apple-touch-icon, favicon).
+    Regenerate with `npm run icons` after editing.
+
+    Teal is the app accent from src/index.css, so the home-screen icon matches
+    the accent already on screen rather than introducing a second brand.
+
+    Drawn entirely from shapes, no text: the generator rasterises through sharp,
+    and a font missing on the build machine would silently produce a blank icon.
+    A banknote reads at 48px where lettering would not.
+
+    Note for editors: no double hyphens anywhere in this comment. XML forbids
+    them, and sharp fails the whole run on it.
+  -->
+  <rect width="512" height="512" rx="112" fill="#0f766e"/>
+  <rect x="88" y="152" width="336" height="208" rx="28" fill="#ffffff"/>
+  <circle cx="256" cy="256" r="54" fill="#0f766e"/>
+  <rect x="128" y="236" width="26" height="40" rx="13" fill="#0f766e"/>
+  <rect x="358" y="236" width="26" height="40" rx="13" fill="#0f766e"/>
+</svg>

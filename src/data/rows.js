@@ -60,6 +60,46 @@ export function remainingChanges(current, exported) {
   return Math.max(0, current - covered);
 }
 
+/**
+ * Check a settings patch before it is written, whichever engine is storing it.
+ *
+ * Only `preset_cents` has a rule today. Applied at the repository boundary
+ * rather than in the settings screen, so the guarantee does not depend on which
+ * caller happens to be writing — the same reasoning that puts `normaliseSale`
+ * behind `addTransaction` instead of in the sale sheet.
+ */
+export function validateSettingsPatch(patch = {}) {
+  if (!('preset_cents' in patch)) return patch;
+  return { ...patch, preset_cents: normalisePresets(patch.preset_cents) };
+}
+
+/** ADR 004 D3 — four buttons, fixed positions. */
+export const PRESET_COUNT = 4;
+
+/**
+ * Validate the preset amounts before they are stored (ADR 004 D3).
+ *
+ * Exactly four, each a positive whole number of cents, **in the order given**.
+ * The order matters: ADR 004 D3 chose fixed positions deliberately, because
+ * buttons that move under the thumb invite mis-taps on an action repeated 5–16
+ * times a day. So these are four numbered slots, not a set to be sorted.
+ *
+ * Deliberately does *not* require multiples of R15. Every current preset is one,
+ * but that is a property of today's prices — ADR 004 D3 states the values and
+ * the update policy, not a divisibility rule, and enforcing one would block a
+ * legitimate price change.
+ */
+export function normalisePresets(values) {
+  if (!Array.isArray(values) || values.length !== PRESET_COUNT) {
+    throw new Error(`Presets must be exactly ${PRESET_COUNT} amounts`);
+  }
+  return values.map((cents) => {
+    assertCents(cents, 'preset');
+    if (cents <= 0) throw new Error('A preset amount must be more than R0');
+    return cents;
+  });
+}
+
 const KINDS = new Set(['sale', 'expense', 'repayment', 'reversal']);
 
 /** Now, as a UTC ISO string. */

@@ -43,6 +43,7 @@ import {
   nowIso,
   remainingChanges,
   validateEdited,
+  validateSettingsPatch,
 } from './rows.js';
 
 /**
@@ -250,7 +251,7 @@ export function createDexieRepository(db = createDb()) {
         const current = await settingsRow();
         await db.settings.put({
           ...current,
-          ...patch,
+          ...validateSettingsPatch(patch),
           id: SETTINGS_ID,
           created_at: current.created_at,
           updated_at: nowIso(),

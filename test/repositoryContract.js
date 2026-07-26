@@ -96,6 +96,37 @@ export function runContractTests(makeRepo) {
     });
   });
 
+  describe('preset amounts (ADR 004 D3)', () => {
+    it('ships the four values the ADR chose', async () => {
+      const repo = await makeRepo();
+      assert.deepEqual((await repo.getSettings()).preset_cents, [1500, 3000, 4500, 6000]);
+    });
+
+    it('round-trips an edit, in the order it was given', async () => {
+      const repo = await makeRepo();
+      const saved = await repo.saveSettings({ preset_cents: [2000, 1000, 5000, 3000] });
+      assert.deepEqual(saved.preset_cents, [2000, 1000, 5000, 3000]);
+      assert.deepEqual((await repo.getSettings()).preset_cents, [2000, 1000, 5000, 3000]);
+    });
+
+    it('refuses to store an invalid set', async () => {
+      // The guard is at the repository boundary rather than in the settings
+      // sheet, so it holds whichever caller is writing.
+      const repo = await makeRepo();
+      await assert.rejects(() => repo.saveSettings({ preset_cents: [1500, 3000, 4500] }));
+      await assert.rejects(() => repo.saveSettings({ preset_cents: [1500, 0, 4500, 6000] }));
+      assert.deepEqual((await repo.getSettings()).preset_cents, [1500, 3000, 4500, 6000]);
+    });
+
+    it('does not count as a change needing a backup', async () => {
+      // `changes_since_export` measures ledger work (ADR 005 D3). Editing a
+      // button is configuration, and would not alter a generated spreadsheet.
+      const repo = await makeRepo();
+      await repo.saveSettings({ preset_cents: [2000, 1000, 5000, 3000] });
+      assert.equal((await repo.getSettings()).changes_since_export, 0);
+    });
+  });
+
   describe('exportSnapshot', () => {
     it('reads the rows, the customers and the counter together', async () => {
       const { customer, repo } = await withCustomer();

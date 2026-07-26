@@ -30,6 +30,7 @@ import {
   nowIso,
   remainingChanges,
   validateEdited,
+  validateSettingsPatch,
 } from './rows.js';
 
 /**
@@ -209,7 +210,12 @@ export function createMemoryRepository(initial = {}) {
     },
 
     async saveSettings(patch) {
-      settings = { ...settings, ...patch, created_at: settings.created_at, updated_at: nowIso() };
+      settings = {
+        ...settings,
+        ...validateSettingsPatch(patch),
+        created_at: settings.created_at,
+        updated_at: nowIso(),
+      };
       return { ...settings };
     },
 

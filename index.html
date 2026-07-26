@@ -5,6 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!-- ADR 002 D9 — theme follows the phone's system setting -->
     <meta name="color-scheme" content="light dark" />
+    <!--
+      Status-bar colour, one per scheme. The manifest can only carry one, so the
+      dark variant lives here. Both are the app background from src/index.css,
+      so the bar blends into the header rather than sitting on top of it.
+    -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1214" />
+    <meta
+      name="description"
+      content="Shop sales, expenses and customer credit, recorded on this phone."
+    />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- iOS ignores the manifest's icons; this is the one it installs with. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <title>Cash Management System</title>
   </head>
   <body>

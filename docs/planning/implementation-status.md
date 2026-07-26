@@ -2,11 +2,12 @@
 
 **Tracks:** [implementation-plan.md](implementation-plan.md)
 **Last updated:** 2026-07-26 — Phases 1–5 complete and reviewed, with both review
-findings closed. The ledger can now leave the phone, which is what the Phase 5
-gate was waiting on. The Dexie swap required **zero screen changes**, confirming
-the Phase 1 boundary. ADRs 007, 008 and 009 accepted and implemented; no open
-items remain. **184 tests passing**, the repository contract running against both
-storage engines.
+findings closed; Phase 6 built except the deploy, which needs the owner's Vercel
+account. The app installs, and **the export has been run with the server stopped**
+— offline is proven, not assumed. The Dexie swap required **zero screen changes**,
+confirming the Phase 1 boundary. ADRs 007, 008 and 009 accepted and implemented;
+no open items remain. **202 tests passing**, the repository contract running
+against both storage engines.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
 `[-]` dropped
@@ -23,9 +24,9 @@ Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocke
 | 3 | Ledger and Credit | `[x]` 9 / 9 |
 | 4 | Persistence | `[x]` 6 / 6 |
 | 5 | Summary and export | `[x]` 7 / 7 |
-| 6 | PWA, settings, deploy | `[ ]` 0 / 4 |
+| 6 | PWA, settings, deploy | `[~]` 3 / 5 — deploy needs the owner's account |
 
-**Current phase:** 6 — PWA, settings, deploy.
+**Current phase:** 6 — everything buildable is built; the deploy is yours to run.
 
 Data persists, and it can now leave the phone. The Phase 5 **gate lifts** once
 the export has been run once on the actual phone. The banner narrows to the
@@ -366,15 +367,75 @@ the export (ADR 007).
 
 ## Phase 6 — PWA, settings, deploy
 
-| | Task | Governing decision |
-|---|---|---|
-| `[ ]` | Manifest, icons, service worker (app shell) | ADR 001 D1 |
-| `[ ]` | Settings screen — edit four preset values | ADR 004 D3 |
-| `[ ]` | Deploy static build to Vercel | ADR 003 D6, 005 D2 |
-| `[ ]` | Install to home screen; verify in airplane mode | ADR 005 D1 |
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | Manifest, icons, service worker | `vite.config.js`, `public/` | ADR 001 D1 |
+| `[x]` | Settings — four preset values, gear on Home | `features/settings/SettingsSheet.jsx` | ADR 004 D3 |
+| `[x]` | Update prompt rather than a silent reload | `hooks/useAppUpdate.js` | ADR 005 D2 |
+| `[!]` | Deploy static build to Vercel | — | ADR 003 D6, 005 D2 |
+| `[!]` | Install to home screen; verify in airplane mode | — | ADR 005 D1 |
 
-**Exit:** runs from the home screen with no network; a changed preset survives a
-restart.
+**Exit — half met.** A changed preset survives a restart, verified. "Runs from
+the home screen with no network" cannot be closed from a dev machine; it needs
+the deploy, which needs the owner's Vercel account.
+
+**Offline is proven, though, and more directly than planned.** Rather than
+simulating it, the preview server was *stopped* and the page reloaded: the shell
+came back from cache, and **the export ran and stamped a backup with no server
+reachable at all**. That closes the requirement Phase 5 handed over — SheetJS is
+dynamically imported, so without precaching the first offline export would have
+gone to the network and failed. `npm run verify:sw` now asserts it on every build
+rather than leaving it to be remembered.
+
+### Notes
+
+- **`registerType: 'prompt'`**, not `autoUpdate`. A waiting worker is surfaced as
+  a dismissible notice with a "Reload" action; reloading is the owner's call,
+  because a silent reload can land under someone halfway through entering a sale.
+  It takes the single banner slot when present — the Phase 4 finding about two
+  stacked notices costing 167px still binds — and dismissing it reveals the
+  data-at-risk banner beneath.
+- **The gear sits on Home only.** The presets belong to the sale flow, which
+  starts there; on the Ledger or Credit header it would be a control with nothing
+  to do with the screen under it.
+- **Presets are four numbered slots, not a list.** Nothing is sorted on save —
+  ADR 004 D3 chose fixed positions because buttons that move under the thumb
+  invite mis-taps at 5–16 sales a day. Verified: editing slots 1 and 4 left 2
+  and 3 where they were.
+- **`normalisePresets` does not require multiples of R15.** Every current value
+  is one, but that is a fact about today's prices, not a rule ADR 004 D3 states,
+  and enforcing it would block a legitimate price change.
+- **Editing a preset does not count towards the backup nudge.** It is
+  configuration, and would not alter a generated spreadsheet (ADR 005 D3).
+- **`theme_color` is the app background, not the teal accent.** In standalone
+  mode it colours the status bar, which sits directly above a background-coloured
+  header; teal there reads as a mismatch rather than as branding.
+- **The icon generator is not a dependency.** `@vite-pwa/assets-generator` pulls
+  in sharp, whose libvips advisories are dev-only but avoidable for a tool run
+  once a year. `npm run icons` installs it without touching the manifest and the
+  PNGs are committed. `vite-plugin-pwa`'s own eight advisories
+  (`brace-expansion`, inside workbox's build toolchain) are the unavoidable cost
+  of the service worker. **The production tree stays at zero** —
+  `npm audit --omit=dev`.
+
+### Still to do — needs the owner
+
+1. `git checkout master && git merge --ff-only phase-4-persistence`
+2. `git push origin master` — nothing has been pushed since the initial commit.
+   `transactions.xlsx` is gitignored, so no real takings leave the machine.
+3. Import the repo in Vercel. Framework preset **Vite**, build `npm run build`,
+   output `dist`, all auto-detected. No `vercel.json` is needed: the tabs are
+   state, not routes, so there is nothing to rewrite.
+4. Open the HTTPS URL on the phone, **Add to Home Screen**, then in airplane
+   mode: record a sale and take an export.
+
+The last step is what finally exercises `navigator.share` — the ADR 005 D3
+behaviour that has never run on real hardware, because it needs a secure context
+and the LAN dev server is not one. It is also when
+`navigator.storage.persist()` should finally be granted, which the Phase 4 notes
+flagged as untested.
+
+> **The Phase 5 gate lifts after step 4**, not before.
 
 ---
 

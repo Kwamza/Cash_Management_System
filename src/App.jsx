@@ -1,7 +1,9 @@
 import { useState } from 'react';
 
 import { backupMessage, backupStatus } from './data/backupStatus.js';
+import SettingsSheet from './features/settings/SettingsSheet.jsx';
 import useAppData from './hooks/useAppData.js';
+import useAppUpdate from './hooks/useAppUpdate.js';
 import usePersistentStorage from './hooks/usePersistentStorage.js';
 import { monthLabel } from './lib/dates.js';
 import Credit from './screens/Credit.jsx';
@@ -24,8 +26,10 @@ export default function App() {
   // The Ledger's month lives here so the header can name the month actually
   // being viewed. Null means "whatever month it is today".
   const [ledgerMonth, setLedgerMonth] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, error, reload } = useAppData();
   const storage = usePersistentStorage();
+  const { updateReady, applyUpdate } = useAppUpdate();
   const toast = useToast();
 
   const active = TABS.find((t) => t.id === tab);
@@ -45,9 +49,27 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-dvh max-w-[430px] px-4 pb-28">
-      <header className="pt-4 pb-1">
-        <h1 className="text-xl font-semibold tracking-tight">{active.title}</h1>
-        <p className="mt-0.5 text-sm text-muted">{subtitle(tab, data, viewedMonth)}</p>
+      <header className="flex items-start justify-between pt-4 pb-1">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">{active.title}</h1>
+          <p className="mt-0.5 text-sm text-muted">{subtitle(tab, data, viewedMonth)}</p>
+        </div>
+
+        {/*
+          Home only. The presets belong to the sale flow, which starts here, and
+          a gear on the Ledger or Credit header would be a control with nothing
+          to do with the screen under it.
+        */}
+        {tab === 'home' && data ? (
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Settings"
+            className="-mr-1 shrink-0 rounded-xl px-2 py-1 text-xl text-muted active:brightness-95"
+          >
+            ⚙️
+          </button>
+        ) : null}
       </header>
 
       {/*
@@ -65,7 +87,21 @@ export default function App() {
         not also silence "you have not backed up in a week" when that becomes
         true later in the same session (ADR 005 D3 — gentle, but not toothless).
       */}
-      {risks.length > 0 && tab !== 'summary' ? (
+      {/*
+        An update takes the slot when one is waiting. It is rare, transient and
+        one tap to resolve, whereas the risk banner is persistent and returns on
+        the next launch regardless — and dismissing this one reveals it
+        underneath. Two banners is the thing that must not happen.
+      */}
+      {updateReady ? (
+        <Notice
+          dismissKey="update-ready"
+          action={{ label: 'Reload', onClick: applyUpdate }}
+        >
+          <b>A new version is ready.</b> It will be used the next time you open the app, or reload
+          now.
+        </Notice>
+      ) : risks.length > 0 && tab !== 'summary' ? (
         <Notice
           dismissKey={`data-at-risk:${backup.reason ?? 'storage'}`}
           // Only when a backup is actually due. The storage warning stands on
@@ -100,6 +136,24 @@ export default function App() {
           {tab === 'summary' ? <Summary data={data} onSaved={onSaved} /> : null}
         </main>
       )}
+
+      {/*
+        Keyed on the current values so the fields re-seed from storage on every
+        open — the same trick the sale flow uses, rather than an effect that a
+        close-and-reopen in one render can miss.
+      */}
+      {data ? (
+        <SettingsSheet
+          key={data.settings.preset_cents.join('-')}
+          open={settingsOpen}
+          presetCents={data.settings.preset_cents}
+          onCancel={() => setSettingsOpen(false)}
+          onSaved={(message) => {
+            setSettingsOpen(false);
+            onSaved(message);
+          }}
+        />
+      ) : null}
 
       <Toast message={toast.message} />
 
