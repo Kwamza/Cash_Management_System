@@ -176,6 +176,26 @@ Output preserves the archive layout exactly: one worksheet per month, columns
 | Repayment | `<name> repaid` | — | amount | **−amount** |
 | Reversal | `Reversal — <original>` | negated | negated | negated |
 
+**Loan, per row kind.** Added during Phase 5, because the table above is
+ambiguous about reversals and the obvious reading is wrong:
+
+| kind | Loan |
+|---|---|
+| `sale` | `owedOf(price_cents, paid_cents)` |
+| `repayment` | `-paid_cents` |
+| `reversal` of a sale | `-owedOf(-price_cents, -paid_cents)` |
+| `reversal` of a repayment | `-paid_cents` |
+| everything else | `0` |
+
+A reversal holds a *negated snapshot* of its source, so a reversed sale of price
+P paid p stores `price_cents = -P`, `paid_cents = -p`. Passing that to
+`owedCents` gives `max(0, -P + p)` — **zero**, not the `-(P - p)` needed to
+cancel the source row. The column would keep the reversed sale's debt while the
+Credit tab correctly showed none. `loanCents` in `derive.js` implements this,
+beside `incomeCents` and `expenseCents` so the sheet and the screens cannot
+drift; `test/exportRows.test.js` pins it, and the reconciliation test fails if it
+is ever "simplified" back.
+
 Two notes on the choices. The partial-payment row reproduces exactly what the
 archive already did — a credit row dated 2025-09-05 carried Income 75 and Loan 15
 (ADR 002 D1) — so the export stays continuous with the old file. And the
@@ -194,10 +214,32 @@ with 397 existing rows.
 - Soft-deleted rows are excluded entirely.
 - Amounts are written as Rand (`cents / 100`) rounded to 2 decimals, never as
   cents, since a human reads this file.
-- Months are worksheets named as in the archive (`May`, `July`, `sept`…) for
-  months that exist in the data; new months use full lowercase month names.
+- A cell with no amount is left **blank, not zero** — the archive omits empty
+  cells entirely.
+- Dates are **text in local time**, `2026-07-26 14:03:11`, which is the shape the
+  archive stores. Not only continuity: a real Excel date cell is a serial, and
+  SheetJS converts a JS `Date` into one through a UTC/local step that shifts it
+  by the offset — a quiet corruption in a ledger that stores UTC and buckets in
+  local time.
+- Months are worksheets named `july 2026` — full lowercase month **and year**.
 - Export reads local data, which is now the only data (ADR 005 D1), so the
   staleness warning from ADR 003 D5 is not needed.
+
+> *Two corrections made in Phase 5, after reading the archive rather than the
+> notes about it.*
+>
+> **The header is `Expence` in the archive**, not `Expense` as stated above and
+> in ADR 001 D5 / ADR 003 D5. The export writes the corrected spelling: a column
+> heading is structure, and the one thing in the file a reader is entitled to see
+> spelled right. `Purcase` is *not* corrected — that is a value written into 397
+> existing rows, and history is copied as it was.
+>
+> **Sheet naming originally said** to reuse the archive's own names (`May`,
+> `July`, `sept`…) for months present in the data. That rule can never fire:
+> ADR 003 D7 means no archive data is ever imported, so every month exported is
+> one this app recorded itself. Only the fallback applies, and it needed a year —
+> the archive's names carry none, so a second July would collide, and Excel
+> requires sheet names to be unique.
 
 ---
 

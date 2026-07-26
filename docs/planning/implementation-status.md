@@ -1,9 +1,10 @@
 # Implementation Status
 
 **Tracks:** [implementation-plan.md](implementation-plan.md)
-**Last updated:** 2026-07-26 — Phases 1–4 complete and reviewed. The Dexie swap
-required **zero screen changes**, confirming the Phase 1 boundary. ADRs 007 and
-008 accepted and implemented; no open items remain. **114 tests passing**, the
+**Last updated:** 2026-07-26 — Phases 1–4 complete and reviewed; Phase 5's
+export shipped, so the ledger can now leave the phone. The Dexie swap required
+**zero screen changes**, confirming the Phase 1 boundary. ADRs 007 and 008
+accepted and implemented; no open items remain. **154 tests passing**, the
 repository contract running against both storage engines.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
@@ -20,14 +21,14 @@ Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocke
 | 2 | Home and the sale flow | `[x]` 6 / 6 |
 | 3 | Ledger and Credit | `[x]` 9 / 9 |
 | 4 | Persistence | `[x]` 6 / 6 |
-| 5 | Summary and export | `[ ]` 0 / 3 |
+| 5 | Summary and export | `[~]` 4 / 6 — export shipped, figures remain |
 | 6 | PWA, settings, deploy | `[ ]` 0 / 4 |
 
-**Current phase:** 5 — Summary and export.
+**Current phase:** 5 — Summary figures and the staleness nudge.
 
-Data now persists. The Phase 5 **gate still stands**: no real takings until the
-export ships, because until then nothing can leave the phone. The app carries a
-dismissible notice saying so.
+Data persists, and it can now leave the phone. The Phase 5 **gate is lifted**
+once the export has been run once on the actual phone; the notice has narrowed
+to the storage-eviction risk alone.
 
 ---
 
@@ -254,17 +255,57 @@ distinctive strings returns zero. ADR 003 D7 holds.
 
 ## Phase 5 — Summary and export
 
-| | Task | Governing decision |
-|---|---|---|
-| `[ ]` | Summary tab figures | ADR 002 D8 |
-| `[ ]` | SheetJS `.xlsx` export per plan §4 | ADR 003 D5, 001 D5 |
-| `[ ]` | `last_exported_at` tracking + dismissible nudge | ADR 005 D3 |
+Split into two slices. Export shipped first because it is what the gate is
+actually waiting on — figures are reporting, and reporting is not what makes
+real takings safe to record.
 
-**Exit:** generated `.xlsx` opens in the archive's layout; Income/Loan totals
-reconcile against the Credit tab.
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | SheetJS `.xlsx` export per plan §4 | `src/data/exportRows.js`, `src/lib/xlsx.js` | ADR 003 D5, 001 D5 |
+| `[x]` | `loanCents` — the Loan column, including reversals | `src/data/derive.js` | plan §4.1 |
+| `[x]` | `last_exported_at` + `changes_since_export` reset | `markExported()` on both engines | ADR 005 D3 |
+| `[x]` | Export reachable in two taps | `src/screens/Summary.jsx` | ADR 005 D3 |
+| `[ ]` | Summary tab figures | — | ADR 002 D8 |
+| `[ ]` | Dismissible staleness nudge | — | ADR 005 D3 |
 
-> **GATE — no real shop transactions before this phase ships.** Until export
-> works, the data cannot leave the phone.
+**Exit criterion — met.** A generated `.xlsx` opens in the archive's layout and
+its Loan total reconciles against the Credit tab: **R127 owed, R127 in the
+column**, measured in the browser against IndexedDB, not against the test double.
+
+- **SheetJS comes from the CDN tarball, pinned at 0.20.3.** The npm package is
+  frozen at 0.18.5 and carries two CVEs (prototype pollution CVE-2023-30533,
+  ReDoS CVE-2024-22363) — both on the *parsing* path, so unreachable while the
+  app only writes, but live the day the deferred importer ships. `npm audit`
+  reports 0 vulnerabilities on 0.20.3. Cost: a non-registry dependency, so the
+  Phase 6 Vercel build must be able to reach cdn.sheetjs.com.
+- **The archive header is `Expence`.** Corrected to `Expense` in the export; a
+  column heading is structure. `Purcase` stays misspelled — that is a value in
+  397 existing rows, and history is copied as it was.
+- **Sheets are named `july 2026`.** Plan §4.2's "reuse the archive's names" rule
+  can never fire under ADR 003 D7, and the archive's bare month names would
+  collide in a second year. See the note in plan §4.2.
+- Dates are local-time text, matching the archive and sidestepping SheetJS's
+  UTC/local serial conversion.
+- **SheetJS is dynamically imported into its own chunk.** The first build put it
+  in `vendor` — the `manualChunks` rule was overriding the dynamic import — which
+  took launch from 76 kB gzipped to 237 kB. Now it is 160 kB fetched only when a
+  backup is actually taken. **Phase 6's service worker must precache that
+  chunk**: an export that needs the network is not a backup for an offline-only
+  app.
+- 154 tests passing, up from 114. `markExported` is in the shared contract, so it
+  runs against both engines.
+
+### Defects found and fixed during Phase 5
+
+| Defect | Fix |
+|---|---|
+| **The Loan column would not have cancelled a reversed credit sale.** A reversal stores a negated snapshot, so `owedCents` on it returns 0 rather than `-(price − paid)`: the spreadsheet would have kept the debt while the Credit tab correctly showed none. Caught by writing the reconciliation check as a test rather than a manual comparison. | `loanCents` negates the pair back before taking the shortfall. Verified by mutation — reintroducing the naive version fails both the unit test and the reconciliation test. |
+| **The reconciliation test was initially vacuous.** The seed contains no reversals and no deletions, so the check that exists to catch the above never exercised it. | The fixture now reverses a partial sale and deletes an expense through the repository first. |
+| **The Export button stuck on "Preparing…".** `setBusy(false)` ran only on the failure path. Every other sheet in the app unmounts when it saves, so none of them had to clear it; Summary stays on screen, and the button refused a second backup for the rest of the session. Found by clicking it, not by reading it. | Moved to a `finally`. |
+
+> **GATE — lifted, once verified on the phone.** The export works and the data
+> can leave the device. Worth taking the first real export *before* the first
+> real sale, on the actual phone rather than the dev machine.
 
 ---
 

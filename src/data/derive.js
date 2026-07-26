@@ -95,6 +95,37 @@ export function expenseCents(tx) {
   return 0;
 }
 
+/**
+ * The export's Loan column (implementation plan §4.1), which is what makes the
+ * spreadsheet's totals mean something: `Σ Loan` over every sheet is the net
+ * outstanding debt, and must equal the Credit tab's "Owed to you".
+ *
+ * It lives here beside `incomeCents` and `expenseCents` rather than in the
+ * export module so the spreadsheet and the screens cannot drift apart.
+ *
+ * A repayment is negative because it retires debt. The reversal cases are the
+ * subtle ones — a reversal holds a *negated snapshot* of its source, so for a
+ * sale of price P paid p it stores `price_cents = -P` and `paid_cents = -p`.
+ * Passing that straight to `owedCents` gives `max(0, -P + p)`, which is **0**,
+ * not the `-(P - p)` needed to cancel the source row. The column would keep the
+ * reversed sale's debt while the Credit tab correctly showed none, and the two
+ * would disagree silently. Negating the pair back before taking the shortfall is
+ * what avoids that; `test/exportRows.test.js` pins it.
+ *
+ * Note the repayment and reversal-of-repayment cases collapse to one expression:
+ * the reversal's `paid_cents` is already negative, so `-paid_cents` restores the
+ * debt the repayment retired.
+ */
+export function loanCents(tx) {
+  if (tx.kind === 'sale') return owedCents(tx);
+  if (tx.kind === 'repayment') return -tx.paid_cents;
+  if (tx.kind === 'reversal') {
+    if (tx.reverses_kind === 'sale') return -owedOf(-tx.price_cents, -tx.paid_cents);
+    if (tx.reverses_kind === 'repayment') return -tx.paid_cents;
+  }
+  return 0;
+}
+
 /** Rows that are live: not soft-deleted (ADR 005 D6). */
 export function live(transactions) {
   return transactions.filter((tx) => !tx.deleted_at);

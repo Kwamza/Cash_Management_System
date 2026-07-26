@@ -6,15 +6,15 @@ import { monthLabel } from './lib/dates.js';
 import Credit from './screens/Credit.jsx';
 import Home from './screens/Home.jsx';
 import Ledger from './screens/Ledger.jsx';
-import Placeholder from './screens/Placeholder.jsx';
+import Summary from './screens/Summary.jsx';
 import Notice from './ui/Notice.jsx';
 import Toast, { useToast } from './ui/Toast.jsx';
 
 /**
- * The spreadsheet export ships in Phase 5, and until it does there is no way to
- * get data off the phone (ADR 005 D3). Flip this when it lands.
+ * The spreadsheet export shipped in Phase 5, so the ledger can now leave the
+ * phone (ADR 005 D3). What remains is whether this browser will keep it.
  */
-const EXPORT_AVAILABLE = false;
+const EXPORT_AVAILABLE = true;
 
 /** ADR 006 D1 — Home replaces the "Sell" tab; the four-tab structure stands. */
 const TABS = [
@@ -88,12 +88,7 @@ export default function App() {
 
           {tab === 'credit' ? <Credit data={data} onSaved={onSaved} /> : null}
 
-          {tab === 'summary' ? (
-            <Placeholder title="Summary" phase={5}>
-              Month figures and the spreadsheet export — which is also this app's
-              backup, since the data lives only on this phone.
-            </Placeholder>
-          ) : null}
+          {tab === 'summary' ? <Summary data={data} onSaved={onSaved} /> : null}
         </main>
       )}
 

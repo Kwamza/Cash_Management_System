@@ -211,6 +211,21 @@ export function createMemoryRepository(initial = {}) {
       settings = { ...settings, ...patch, created_at: settings.created_at, updated_at: nowIso() };
       return { ...settings };
     },
+
+    /**
+     * A backup was taken (ADR 005 D3). The ledger is no longer ahead of the
+     * last copy that left the phone, so the counter goes back to zero.
+     */
+    async markExported() {
+      const stamp = nowIso();
+      settings = {
+        ...settings,
+        last_exported_at: stamp,
+        changes_since_export: 0,
+        updated_at: stamp,
+      };
+      return { ...settings };
+    },
   };
 }
 

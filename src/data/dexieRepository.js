@@ -257,6 +257,29 @@ export function createDexieRepository(db = createDb()) {
         return readSettings();
       });
     },
+
+    /**
+     * A backup was taken (ADR 005 D3). The ledger is no longer ahead of the
+     * last copy that left the phone, so the counter goes back to zero.
+     *
+     * Read-then-write like every other mutation here, so it goes in a
+     * transaction: the stamp must not land on a settings row that a concurrent
+     * write has already moved on from.
+     */
+    async markExported() {
+      return db.transaction('rw', db.settings, async () => {
+        const current = await settingsRow();
+        const stamp = nowIso();
+        await db.settings.put({
+          ...current,
+          last_exported_at: stamp,
+          changes_since_export: 0,
+          id: SETTINGS_ID,
+          updated_at: stamp,
+        });
+        return readSettings();
+      });
+    },
   };
 
   // Nothing runs until the settings row exists, so no caller has to know that

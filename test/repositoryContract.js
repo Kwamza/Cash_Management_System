@@ -41,6 +41,36 @@ export function runContractTests(makeRepo) {
       await repo.deleteTransaction(reversal.id);
       assert.equal((await repo.getSettings()).changes_since_export, 4);
     });
+
+    it('resets the counter and stamps the time when a backup is taken', async () => {
+      const repo = await makeRepo();
+      await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
+      assert.equal((await repo.getSettings()).last_exported_at, null);
+
+      const after = await repo.markExported();
+      assert.equal(after.changes_since_export, 0);
+      assert.ok(/Z$/.test(after.last_exported_at), 'the stamp is UTC ISO, like every other');
+
+      // And what it returns is what a fresh read gives back — the value is
+      // persisted, not just handed to the caller that asked for it.
+      assert.deepEqual(await repo.getSettings(), after);
+    });
+
+    it('starts counting again from the next change after a backup', async () => {
+      const repo = await makeRepo();
+      await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
+      await repo.markExported();
+
+      await repo.addTransaction({ kind: 'expense', paid_cents: 2000 });
+      assert.equal((await repo.getSettings()).changes_since_export, 1);
+    });
+
+    it('leaves the presets alone — a backup is not a settings edit', async () => {
+      const repo = await makeRepo();
+      const presets = (await repo.getSettings()).preset_cents;
+      const after = await repo.markExported();
+      assert.deepEqual(after.preset_cents, presets);
+    });
   });
 
   describe('ADR 007 — reversal pairs are frozen', () => {

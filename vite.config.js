@@ -16,8 +16,19 @@ export default defineConfig({
          * poor connection.
          */
         manualChunks(id) {
-          if (id.includes('node_modules')) return 'vendor';
-          return null;
+          if (!id.includes('node_modules')) return null;
+          /*
+           * SheetJS is bigger than the rest of the app put together and is
+           * only needed when a backup is actually taken, so it must not join
+           * `vendor` — naming it here would override the dynamic import in
+           * src/lib/xlsx.js and pull it into the launch path. Returning null
+           * lets Rollup give it its own chunk.
+           *
+           * Phase 6's service worker has to precache that chunk: an export
+           * that needs the network is not a backup for an offline-only app.
+           */
+          if (id.includes('xlsx')) return null;
+          return 'vendor';
         },
       },
     },
