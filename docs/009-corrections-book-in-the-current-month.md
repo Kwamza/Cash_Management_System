@@ -141,11 +141,19 @@ in plan §4, which already books every row on its own month's sheet.
 
 ## Implementation
 
-Not yet built. Two changes in `src/data/derive.js`:
+Built, 2026-07-26, in `src/data/derive.js`:
 
-- `summarise` counts sales as `sales − reversals-of-sales` within the month, and
-  drops its use of `reversedIds`.
-- `activeDays` filters reversals out before bucketing by day.
+- `saleTally(tx)` gives a row's contribution to the count — `1` for a sale, `−1`
+  for a reversal of one — and `summarise` sums it. Shaped like `incomeCents` and
+  `creditGivenCents` rather than like a filter, which is what puts the `−1` on
+  the reversal's own month. `summarise` no longer uses `reversedIds`, and is now
+  purely a function of the rows it is handed.
+- `activeDays` drops reversals before bucketing by day.
 
-Both need tests for the cross-month case specifically — the same-month case
-passes under either policy, which is why this went unnoticed.
+Seven tests in `test/derive.test.js` cover the cross-month case specifically,
+including the property that was broken: summing every month after a reversal now
+reports no sale at all, where it previously reported one that did not happen.
+The same-month case is kept as an explicit regression test, since it passes under
+either policy and is the reason this survived the Phase 1 review.
+
+The Credit tab and the export were never affected and still reconcile.

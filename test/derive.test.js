@@ -247,6 +247,99 @@ describe('summarise', () => {
   });
 });
 
+describe('ADR 009 — a correction is reported in the month it was written', () => {
+  /** What `monthSummary` does: filter to the month, then summarise. */
+  const forMonth = (rows, month) =>
+    summarise(rows.filter((tx) => monthKey(tx.occurred_at) === month));
+
+  const on = (month, day, hour = 12) => new Date(2026, month - 1, day, hour).toISOString();
+
+  /** A June credit sale, reversed in July — the case that exposed the defect. */
+  const acrossMonths = () => {
+    const sale = buildTransaction({
+      kind: 'sale',
+      price_cents: 1500,
+      paid_cents: 900,
+      customer_id: 'c1',
+      occurred_at: on(6, 15),
+    });
+    return [sale, { ...buildReversal(sale), occurred_at: on(7, 8) }];
+  };
+
+  it('leaves the sale on the month it happened, and the correction on its own', () => {
+    const rows = acrossMonths();
+    assert.equal(forMonth(rows, '2026-06').saleCount, 1);
+    assert.equal(forMonth(rows, '2026-07').saleCount, -1);
+  });
+
+  it('nets to no sale at all across the two months', () => {
+    // The property that was broken. `saleCount` used to drop the sale from its
+    // own month using a set built from that month's rows — which cannot see a
+    // reversal written in July — so the voided sale was counted once and never
+    // taken back. Summing every month reported 1 sale that did not happen.
+    const rows = acrossMonths();
+    const total = ['2026-06', '2026-07'].reduce((sum, m) => sum + forMonth(rows, m).saleCount, 0);
+    assert.equal(total, 0);
+  });
+
+  it('books the money the same way, so the count and the figures agree', () => {
+    const rows = acrossMonths();
+    const june = forMonth(rows, '2026-06');
+    const july = forMonth(rows, '2026-07');
+
+    assert.deepEqual(
+      [june.saleCount, june.incomeCents, june.creditGivenCents],
+      [1, 900, 600],
+    );
+    assert.deepEqual(
+      [july.saleCount, july.incomeCents, july.creditGivenCents],
+      [-1, -900, -600],
+    );
+  });
+
+  it('still nets to zero inside one month, as it always did', () => {
+    // The Phase 1 review's fix, which was correct for this case and only this
+    // case. It must keep working.
+    const sale = buildTransaction({
+      kind: 'sale',
+      price_cents: 1500,
+      paid_cents: 1500,
+      occurred_at: on(7, 5),
+    });
+    const rows = [sale, { ...buildReversal(sale), occurred_at: on(7, 6) }];
+    const july = forMonth(rows, '2026-07');
+    assert.equal(july.saleCount, 0);
+    assert.equal(july.incomeCents, 0);
+  });
+
+  it('does not count a day on which only a correction was written', () => {
+    // ADR 009 D2 — a reversal is bookkeeping, not trading.
+    const rows = acrossMonths();
+    assert.equal(forMonth(rows, '2026-07').activeDays, 0);
+  });
+
+  it('still counts the day a later-reversed sale was made', () => {
+    // That day *was* traded. The correction is booked later, not backdated.
+    const rows = acrossMonths();
+    assert.equal(forMonth(rows, '2026-06').activeDays, 1);
+  });
+
+  it('keeps counting a day that carried real trade as well as a correction', () => {
+    const sale = buildTransaction({
+      kind: 'sale',
+      price_cents: 1500,
+      paid_cents: 1500,
+      occurred_at: on(7, 5),
+    });
+    const expense = buildTransaction({ kind: 'expense', paid_cents: 500, occurred_at: on(7, 9) });
+    const rows = [sale, expense, { ...buildReversal(sale), occurred_at: on(7, 9) }];
+
+    // The 5th traded, and so did the 9th — the reversal sharing the 9th with an
+    // expense must not remove it.
+    assert.equal(forMonth(rows, '2026-07').activeDays, 2);
+  });
+});
+
 describe('customerBalances (ADR 002 D6 — FIFO, oldest debt first)', () => {
   const sipho = buildCustomer('Sipho');
   const lerato = buildCustomer('Lerato');

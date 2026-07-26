@@ -1,11 +1,12 @@
 # Implementation Status
 
 **Tracks:** [implementation-plan.md](implementation-plan.md)
-**Last updated:** 2026-07-26 — Phases 1–5 complete and reviewed. The ledger can
-now leave the phone, which is what the Phase 5 gate was waiting on. The Dexie
-swap required **zero screen changes**, confirming the Phase 1 boundary. ADRs 007
-and 008 accepted and implemented; no open items remain. **167 tests passing**,
-the repository contract running against both storage engines.
+**Last updated:** 2026-07-26 — Phases 1–5 complete and reviewed, with both review
+findings closed. The ledger can now leave the phone, which is what the Phase 5
+gate was waiting on. The Dexie swap required **zero screen changes**, confirming
+the Phase 1 boundary. ADRs 007, 008 and 009 accepted and implemented; no open
+items remain. **184 tests passing**, the repository contract running against both
+storage engines.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
 `[-]` dropped
@@ -349,7 +350,7 @@ recorded.
 | | Finding | Resolution |
 |---|---|---|
 | `[x]` | **A row written during an export was reported as backed up.** The export read the ledger, built the file, then zeroed `changes_since_export` unconditionally — so a write landing in that window (a second tab, or a save while the share sheet was open) left the counter at 0 with the row absent from the file. Silent, and it left the nudge with nothing to say about a row that had no copy anywhere. | `exportSnapshot()` reads rows, customers and the counter in one transaction; `markExported(changes)` subtracts only what the file covered, flooring at zero (`remainingChanges` in `rows.js`). Both engines, five new contract tests. Re-running the original reproduction now reports 1 pending change instead of 0 |
-| `[~]` | **`summarise` used two policies at once for a reversal crossing a month boundary.** Reversing a June sale in July left June reporting 1 sale that had been voided, and July reporting −R9 income against 0 sales. The Phase 1 review's `saleCount` fix computes its exclusion set from the month's own rows, so it works only when both halves of the pair land in the same month — the only case it was tested against. The Credit tab and the export are unaffected; both derive from the whole ledger and still reconcile | Needs a decision about what a monthly figure means, so it went to an ADR rather than a patch: **[ADR 009](../009-corrections-book-in-the-current-month.md)**, accepted, **not yet implemented** |
+| `[x]` | **`summarise` used two policies at once for a reversal crossing a month boundary.** Reversing a June sale in July left June reporting 1 sale that had been voided, and July reporting −R9 income against 0 sales — so summing every month reported a sale that never happened. The Phase 1 review's `saleCount` fix computes its exclusion set from the month's own rows, so it works only when both halves of the pair land in the same month — the only case it was tested against. The Credit tab and the export were unaffected; both derive from the whole ledger and still reconcile | Needed a decision about what a monthly figure means, so it went to an ADR rather than a patch: **[ADR 009](../009-corrections-book-in-the-current-month.md)**, accepted and implemented. `saleTally` books the −1 on the reversal's own month; `activeDays` no longer counts a day that carried only corrections. Seven cross-month tests, with the same-month case kept as a regression guard |
 
 Everything else held. Checked by execution: no `/100` or `*100` outside
 `money.js` (ADR 003 D4); the archive layout against the generated file's raw XML
@@ -400,7 +401,7 @@ needs a new ADR before it is built.
 | Date | Change | ADR |
 |---|---|---|
 | 2026-07-25 | Editing or deleting a reversed row desynchronised it from its reversal, corrupting income/expense figures. Fixing it narrows the freedom ADR 005 D4 granted. | **[ADR 007](../007-reversal-pairs-are-frozen.md) — accepted and implemented** |
-| 2026-07-26 | `summarise` used two policies at once for a reversal crossing a month boundary: the money figures book it in the reversal's month, `saleCount` restates the source month. Picking one changes what a monthly figure means. | **[ADR 009](../009-corrections-book-in-the-current-month.md) — accepted, not yet implemented** |
+| 2026-07-26 | `summarise` used two policies at once for a reversal crossing a month boundary: the money figures book it in the reversal's month, `saleCount` restates the source month. Picking one changes what a monthly figure means. | **[ADR 009](../009-corrections-book-in-the-current-month.md) — accepted and implemented** |
 
 ---
 

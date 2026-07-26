@@ -128,6 +128,27 @@ export function repaymentCents(tx) {
 }
 
 /**
+ * A row's contribution to the month's sale count (ADR 009 D1).
+ *
+ * Shaped like the money contributions above rather than like a filter, and for
+ * the same reason: a reversal is reported in the month it was *written*, so its
+ * −1 has to land on its own month rather than being subtracted from the month of
+ * the sale it cancels.
+ *
+ * The previous version filtered out sales that some reversal cancelled, using a
+ * set built from the rows it was handed. Within one month that is the same
+ * answer. Across two it is not: a June sale reversed in July is invisible to
+ * June, so June counted a sale that had been voided — while the money figures
+ * had already booked the correction in July. ADR 009 picks the money figures'
+ * policy and this makes the count follow it.
+ */
+export function saleTally(tx) {
+  if (tx.kind === 'sale') return 1;
+  if (tx.kind === 'reversal' && tx.reverses_kind === 'sale') return -1;
+  return 0;
+}
+
+/**
  * The export's Loan column (implementation plan §4.1), which is what makes the
  * spreadsheet's totals mean something: `Σ Loan` over every sheet is the net
  * outstanding debt, and must equal the Credit tab's "Owed to you".
@@ -159,17 +180,21 @@ export function reversedIds(transactions) {
  */
 export function summarise(transactions) {
   const rows = live(transactions);
-  const reversed = reversedIds(rows);
   const income = rows.reduce((sum, tx) => sum + incomeCents(tx), 0);
   const expenses = rows.reduce((sum, tx) => sum + expenseCents(tx), 0);
   return {
     incomeCents: income,
     expenseCents: expenses,
     profitCents: income - expenses,
-    // A reversed sale did not happen, so it is not counted. Without this the
-    // Summary would report a sale alongside the R0 income it nets to.
-    saleCount: rows.filter((tx) => tx.kind === 'sale' && !reversed.has(tx.id)).length,
-    activeDays: new Set(rows.map((tx) => dayKey(tx.occurred_at))).size,
+    // Net of any reversals written this month (ADR 009 D1). Can go negative in
+    // a month that holds corrections and little else, exactly as income can.
+    saleCount: rows.reduce((sum, tx) => sum + saleTally(tx), 0),
+    // Days the shop *traded* (ADR 009 D2). A reversal is bookkeeping, so a day
+    // on which only corrections were written is not a trading day — and
+    // counting it would understate the takings-per-day figure beside it.
+    activeDays: new Set(
+      rows.filter((tx) => tx.kind !== 'reversal').map((tx) => dayKey(tx.occurred_at)),
+    ).size,
     // The two halves of the spreadsheet's Loan column, reported separately —
     // "R120 of credit given, R45 repaid" says something "R75 owed" does not.
     creditGivenCents: rows.reduce((sum, tx) => sum + creditGivenCents(tx), 0),
