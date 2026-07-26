@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { loanCents } from '../src/data/derive.js';
+import { creditGivenCents, loanCents, repaymentCents, summarise } from '../src/data/derive.js';
 import { COLUMNS, exportSheets, sheetName } from '../src/data/exportRows.js';
 import { createMemoryRepository } from '../src/data/memoryRepository.js';
 import { buildCustomer, buildReversal, buildTransaction } from '../src/data/rows.js';
@@ -267,6 +267,76 @@ describe('reversals in the sheet', () => {
 
     assert.equal(rows[1][column(EXPENSE)], -50);
     assert.equal(sum(rows, column(EXPENSE)), 0);
+  });
+});
+
+describe('the Summary figures and the Loan column are the same arithmetic', () => {
+  /** Every kind of row, including both reversal shapes. */
+  const everyKind = () => {
+    const sale = buildTransaction({
+      kind: 'sale',
+      price_cents: 1500,
+      paid_cents: 900,
+      customer_id: naledi.id,
+      occurred_at: at(3),
+    });
+    const paid = buildTransaction({ kind: 'sale', price_cents: 2000, paid_cents: 2000, occurred_at: at(4) });
+    const expense = buildTransaction({ kind: 'expense', paid_cents: 5000, occurred_at: at(5) });
+    const repayment = buildTransaction({
+      kind: 'repayment',
+      paid_cents: 400,
+      customer_id: naledi.id,
+      occurred_at: at(6),
+    });
+    const reversedSale = buildTransaction({
+      kind: 'sale',
+      price_cents: 1000,
+      paid_cents: 200,
+      customer_id: naledi.id,
+      occurred_at: at(7),
+    });
+    const saleReversal = { ...buildReversal(reversedSale), occurred_at: at(8) };
+    const reversedRepayment = buildTransaction({
+      kind: 'repayment',
+      paid_cents: 300,
+      customer_id: naledi.id,
+      occurred_at: at(9),
+    });
+    const repaymentReversal = { ...buildReversal(reversedRepayment), occurred_at: at(10) };
+
+    return [sale, paid, expense, repayment, reversedSale, saleReversal, reversedRepayment, repaymentReversal];
+  };
+
+  it('holds row by row: loan = credit given − repayments', () => {
+    // Not a coincidence to be re-derived in two places — `loanCents` is defined
+    // as this difference, so the number the Summary shows and the number the
+    // spreadsheet column carries cannot drift apart.
+    for (const tx of everyKind()) {
+      assert.equal(loanCents(tx), creditGivenCents(tx) - repaymentCents(tx), `kind ${tx.kind}`);
+    }
+  });
+
+  it('holds in aggregate, against the sheet actually written', () => {
+    const rows = everyKind();
+    const figures = summarise(rows);
+    const sheetLoan = sum(dataRows(sheetFor(rows)), column(LOAN));
+
+    assert.equal(
+      Math.round(sheetLoan * 100),
+      figures.creditGivenCents - figures.repaymentsCents,
+    );
+  });
+
+  it('nets a reversed sale out of credit given', () => {
+    const figures = summarise(everyKind());
+    // R6 from the live partial sale; the reversed R8 debt cancels itself.
+    assert.equal(figures.creditGivenCents, 600);
+  });
+
+  it('nets a reversed repayment out of repayments received', () => {
+    const figures = summarise(everyKind());
+    // R4 received and kept; the reversed R3 cancels itself.
+    assert.equal(figures.repaymentsCents, 400);
   });
 });
 

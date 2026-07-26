@@ -96,34 +96,50 @@ export function expenseCents(tx) {
 }
 
 /**
+ * Debt handed out — the shortfall on a sale the customer did not pay for.
+ *
+ * The reversal case is the subtle one, and the reason this is a function rather
+ * than an inline `owedCents`. A reversal holds a *negated snapshot* of its
+ * source, so for a sale of price P paid p it stores `price_cents = -P` and
+ * `paid_cents = -p`. Passing that straight to `owedCents` gives `max(0, -P + p)`,
+ * which is **0**, not the `-(P - p)` needed to cancel the source row. The Loan
+ * column would keep a reversed sale's debt while the Credit tab correctly showed
+ * none, and the two would disagree silently. Negating the pair back before
+ * taking the shortfall is what avoids that; `test/exportRows.test.js` pins it.
+ */
+export function creditGivenCents(tx) {
+  if (tx.kind === 'sale') return owedCents(tx);
+  if (tx.kind === 'reversal' && tx.reverses_kind === 'sale') {
+    return -owedOf(-tx.price_cents, -tx.paid_cents);
+  }
+  return 0;
+}
+
+/**
+ * Cash received against debt already outstanding.
+ *
+ * A reversed repayment needs no negation of its own: the reversal's `paid_cents`
+ * is already negative, so summing the pair cancels to zero.
+ */
+export function repaymentCents(tx) {
+  if (tx.kind === 'repayment') return tx.paid_cents;
+  if (tx.kind === 'reversal' && tx.reverses_kind === 'repayment') return tx.paid_cents;
+  return 0;
+}
+
+/**
  * The export's Loan column (implementation plan §4.1), which is what makes the
  * spreadsheet's totals mean something: `Σ Loan` over every sheet is the net
  * outstanding debt, and must equal the Credit tab's "Owed to you".
  *
- * It lives here beside `incomeCents` and `expenseCents` rather than in the
- * export module so the spreadsheet and the screens cannot drift apart.
- *
- * A repayment is negative because it retires debt. The reversal cases are the
- * subtle ones — a reversal holds a *negated snapshot* of its source, so for a
- * sale of price P paid p it stores `price_cents = -P` and `paid_cents = -p`.
- * Passing that straight to `owedCents` gives `max(0, -P + p)`, which is **0**,
- * not the `-(P - p)` needed to cancel the source row. The column would keep the
- * reversed sale's debt while the Credit tab correctly showed none, and the two
- * would disagree silently. Negating the pair back before taking the shortfall is
- * what avoids that; `test/exportRows.test.js` pins it.
- *
- * Note the repayment and reversal-of-repayment cases collapse to one expression:
- * the reversal's `paid_cents` is already negative, so `-paid_cents` restores the
- * debt the repayment retired.
+ * It is exactly the two figures above, netted — debt handed out, less debt paid
+ * back. Writing it that way rather than as its own set of per-kind cases is what
+ * keeps the Summary screen and the spreadsheet honest with each other: the two
+ * numbers the screen reports are the same two the column is built from, so they
+ * cannot drift.
  */
 export function loanCents(tx) {
-  if (tx.kind === 'sale') return owedCents(tx);
-  if (tx.kind === 'repayment') return -tx.paid_cents;
-  if (tx.kind === 'reversal') {
-    if (tx.reverses_kind === 'sale') return -owedOf(-tx.price_cents, -tx.paid_cents);
-    if (tx.reverses_kind === 'repayment') return -tx.paid_cents;
-  }
-  return 0;
+  return creditGivenCents(tx) - repaymentCents(tx);
 }
 
 /** Rows that are live: not soft-deleted (ADR 005 D6). */
@@ -154,6 +170,10 @@ export function summarise(transactions) {
     // Summary would report a sale alongside the R0 income it nets to.
     saleCount: rows.filter((tx) => tx.kind === 'sale' && !reversed.has(tx.id)).length,
     activeDays: new Set(rows.map((tx) => dayKey(tx.occurred_at))).size,
+    // The two halves of the spreadsheet's Loan column, reported separately —
+    // "R120 of credit given, R45 repaid" says something "R75 owed" does not.
+    creditGivenCents: rows.reduce((sum, tx) => sum + creditGivenCents(tx), 0),
+    repaymentsCents: rows.reduce((sum, tx) => sum + repaymentCents(tx), 0),
   };
 }
 

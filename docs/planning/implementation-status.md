@@ -1,11 +1,11 @@
 # Implementation Status
 
 **Tracks:** [implementation-plan.md](implementation-plan.md)
-**Last updated:** 2026-07-26 — Phases 1–4 complete and reviewed; Phase 5's
-export shipped, so the ledger can now leave the phone. The Dexie swap required
-**zero screen changes**, confirming the Phase 1 boundary. ADRs 007 and 008
-accepted and implemented; no open items remain. **154 tests passing**, the
-repository contract running against both storage engines.
+**Last updated:** 2026-07-26 — Phases 1–5 complete and reviewed. The ledger can
+now leave the phone, which is what the Phase 5 gate was waiting on. The Dexie
+swap required **zero screen changes**, confirming the Phase 1 boundary. ADRs 007
+and 008 accepted and implemented; no open items remain. **167 tests passing**,
+the repository contract running against both storage engines.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
 `[-]` dropped
@@ -21,14 +21,17 @@ Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocke
 | 2 | Home and the sale flow | `[x]` 6 / 6 |
 | 3 | Ledger and Credit | `[x]` 9 / 9 |
 | 4 | Persistence | `[x]` 6 / 6 |
-| 5 | Summary and export | `[~]` 4 / 6 — export shipped, figures remain |
+| 5 | Summary and export | `[x]` 7 / 7 |
 | 6 | PWA, settings, deploy | `[ ]` 0 / 4 |
 
-**Current phase:** 5 — Summary figures and the staleness nudge.
+**Current phase:** 6 — PWA, settings, deploy.
 
-Data persists, and it can now leave the phone. The Phase 5 **gate is lifted**
-once the export has been run once on the actual phone; the notice has narrowed
-to the storage-eviction risk alone.
+Data persists, and it can now leave the phone. The Phase 5 **gate lifts** once
+the export has been run once on the actual phone. The banner narrows to the
+storage-eviction risk when a backup is current, and asks for one when it is not.
+
+**Carried into Phase 6:** the service worker must precache the `xlsx` chunk. An
+export that needs the network is not a backup for an offline-only app.
 
 ---
 
@@ -265,8 +268,9 @@ real takings safe to record.
 | `[x]` | `loanCents` — the Loan column, including reversals | `src/data/derive.js` | plan §4.1 |
 | `[x]` | `last_exported_at` + `changes_since_export` reset | `markExported()` on both engines | ADR 005 D3 |
 | `[x]` | Export reachable in two taps | `src/screens/Summary.jsx` | ADR 005 D3 |
-| `[ ]` | Summary tab figures | — | ADR 002 D8 |
-| `[ ]` | Dismissible staleness nudge | — | ADR 005 D3 |
+| `[x]` | Summary tab figures | same | ADR 002 D8, plan §5 |
+| `[x]` | `creditGivenCents` / `repaymentCents` derivations | `src/data/derive.js` | plan §5 |
+| `[x]` | Dismissible staleness nudge, with a one-tap action | `src/data/backupStatus.js`, `src/ui/Notice.jsx` | ADR 005 D3 |
 
 **Exit criterion — met.** A generated `.xlsx` opens in the archive's layout and
 its Loan total reconciles against the Credit tab: **R127 owed, R127 in the
@@ -292,8 +296,39 @@ column**, measured in the browser against IndexedDB, not against the test double
   backup is actually taken. **Phase 6's service worker must precache that
   chunk**: an export that needs the network is not a backup for an offline-only
   app.
-- 154 tests passing, up from 114. `markExported` is in the shared contract, so it
+- 167 tests passing, up from 114. `markExported` is in the shared contract, so it
   runs against both engines.
+
+### On the Summary screen's ordering
+
+ADR 002 D8 puts figures first. That decision describes the **dashboard**, which
+is Home, and Home implements it unchanged. On Summary the binding constraint is
+ADR 005 D3 — the export must be reachable "in one or two taps, not buried" — and
+with the figures above it the button fell below the fold on a 667px phone. The
+figures lose nothing by sitting one flick down; the backup would have lost a
+property an ADR asks for. No ADR is contradicted, so no new one was written.
+
+### The nudge cadence
+
+ADR 005 leaves "nudge cadence tuning" open. `src/data/backupStatus.js` is a pure
+rule so the numbers can be argued about without touching a component:
+
+- **Never backed up, with any unexported change** → nudge immediately. This is
+  the state the Phase 5 gate exists to prevent.
+- **7 days** since the last backup, or **50 changes** — three to ten days of work
+  at ADR 002's measured 5–16 sales a day, so a busy week is caught before the
+  calendar catches it.
+- **Nothing changed since the last backup** → silent, however long ago it was.
+  The failure mode worth designing against is not a missed nudge but one shown so
+  often it gets dismissed unread.
+
+The banner is the *same single banner* as the storage warning — the Phase 4
+finding about two stacked notices costing 167px still binds, so the risks join
+one sentence. It measures **85px carrying both risks plus a "Back up now" action**,
+the same budget as before, and it is hidden on Summary itself, where the button it
+points at is already on screen. The dismiss key carries the reason, so dismissing
+"never backed up" does not also silence "not backed up in a week" later in the
+same session.
 
 ### Defects found and fixed during Phase 5
 
@@ -302,6 +337,9 @@ column**, measured in the browser against IndexedDB, not against the test double
 | **The Loan column would not have cancelled a reversed credit sale.** A reversal stores a negated snapshot, so `owedCents` on it returns 0 rather than `-(price − paid)`: the spreadsheet would have kept the debt while the Credit tab correctly showed none. Caught by writing the reconciliation check as a test rather than a manual comparison. | `loanCents` negates the pair back before taking the shortfall. Verified by mutation — reintroducing the naive version fails both the unit test and the reconciliation test. |
 | **The reconciliation test was initially vacuous.** The seed contains no reversals and no deletions, so the check that exists to catch the above never exercised it. | The fixture now reverses a partial sale and deletes an expense through the repository first. |
 | **The Export button stuck on "Preparing…".** `setBusy(false)` ran only on the failure path. Every other sheet in the app unmounts when it saves, so none of them had to clear it; Summary stays on screen, and the button refused a second backup for the rest of the session. Found by clicking it, not by reading it. | Moved to a `finally`. |
+| **The figures pushed the export 118px below the fold** on a 667px screen, so reaching the app's only backup needed a scroll first — the same class of regression the Phase 4 review caught, against ADR 005 D3 this time rather than ADR 002 D8. | Backup leads the Summary screen, figures follow. The button now sits 362px clear of the tab bar. See the note below on why this does not contradict ADR 002 D8. |
+| **"Credit given R152 − Repayments R41" did not equal "Still owed R127"**, because the first two are this month's movement and the third is the all-time total. Correct, and unreadable — it looks like an arithmetic bug. | Relabelled "Given this month" / "Repaid this month" / "Still owed, all time". |
+| The storage-only banner still offered "Back up now" immediately after a successful backup. | The action appears only when a backup is actually due. |
 
 > **GATE — lifted, once verified on the phone.** The export works and the data
 > can leave the device. Worth taking the first real export *before* the first
@@ -329,7 +367,7 @@ restart.
 |---|---|
 | `.xlsx` importer / restore path | ADR 005 D3, open item |
 | PIN or biometric gate | ADR 005 D5, open item |
-| Export nudge cadence tuning | ADR 005 open item |
+| Month selection on Summary (current month only today) | plan §5 — the Ledger covers history |
 | Supabase backend | ADR 005 D6 — five-step path recorded |
 | Per-product analytics | ADR 002 D3 |
 | Quantity stepper / units sold | ADR 004 D4 |

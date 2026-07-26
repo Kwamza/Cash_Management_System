@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { backupMessage, backupStatus } from './data/backupStatus.js';
 import useAppData from './hooks/useAppData.js';
 import usePersistentStorage from './hooks/usePersistentStorage.js';
 import { monthLabel } from './lib/dates.js';
@@ -9,12 +10,6 @@ import Ledger from './screens/Ledger.jsx';
 import Summary from './screens/Summary.jsx';
 import Notice from './ui/Notice.jsx';
 import Toast, { useToast } from './ui/Toast.jsx';
-
-/**
- * The spreadsheet export shipped in Phase 5, so the ledger can now leave the
- * phone (ADR 005 D3). What remains is whether this browser will keep it.
- */
-const EXPORT_AVAILABLE = true;
 
 /** ADR 006 D1 — Home replaces the "Sell" tab; the four-tab structure stands. */
 const TABS = [
@@ -36,10 +31,11 @@ export default function App() {
   const active = TABS.find((t) => t.id === tab);
   const viewedMonth = ledgerMonth ?? data?.month;
 
-  // Reasons the ledger is not yet safe to trust with real money.
+  // Reasons the ledger is not safe to leave as it stands.
   const storageDenied = storage.checked && storage.supported && !storage.granted;
+  const backup = data ? backupStatus(data.settings) : { due: false };
   const risks = [];
-  if (!EXPORT_AVAILABLE) risks.push('there is no backup until the export is built');
+  if (backup.due) risks.push(backupMessage(backup).replace(/\.$/, ''));
   if (storageDenied) risks.push('this browser may delete them if it runs short of space');
 
   const onSaved = async (message) => {
@@ -55,17 +51,30 @@ export default function App() {
       </header>
 
       {/*
-        Both risks say the same thing — the data is only here and not yet safe —
-        so they are one banner rather than two stacked ones. Two cost 167px,
-        which pushed the month figures and "Owed to you" off a 667px screen and
-        quietly undid ADR 002 D8.
+        Both risks say the same thing — the data is only here and not safe — so
+        they are one banner rather than two stacked ones. Two cost 167px, which
+        pushed the month figures and "Owed to you" off a 667px screen and quietly
+        undid ADR 002 D8.
 
-        It lives here rather than inside a screen, so no screen has to know.
+        It lives here rather than inside a screen, so no screen has to know. It
+        is hidden on Summary, where the export button it points at is already on
+        screen — a banner telling you to do the thing you are looking at reads as
+        a bug.
+
+        The dismiss key carries the reason, so dismissing "never backed up" does
+        not also silence "you have not backed up in a week" when that becomes
+        true later in the same session (ADR 005 D3 — gentle, but not toothless).
       */}
-      {risks.length > 0 ? (
-        <Notice dismissKey="data-at-risk">
-          <b>{EXPORT_AVAILABLE ? 'Your records are at risk.' : 'Not ready for real takings.'}</b>{' '}
-          Entries are saved on this phone only — {risks.join(', and ')}.
+      {risks.length > 0 && tab !== 'summary' ? (
+        <Notice
+          dismissKey={`data-at-risk:${backup.reason ?? 'storage'}`}
+          // Only when a backup is actually due. The storage warning stands on
+          // its own until the browser grants persistence, and offering "Back up
+          // now" on it reads oddly right after a backup has just been taken.
+          action={backup.due ? { label: 'Back up now', onClick: () => setTab('summary') } : null}
+        >
+          <b>Your records are at risk.</b> Entries are saved on this phone only —{' '}
+          {risks.join(', and ')}.
         </Notice>
       ) : null}
 

@@ -5,7 +5,7 @@ import { useState } from 'react';
  * real money. Dismissal lasts the session — these are safety notices, so they
  * come back on the next launch rather than disappearing for good.
  */
-export default function Notice({ children, dismissKey }) {
+export default function Notice({ children, dismissKey, action }) {
   const [dismissed, setDismissed] = useState(
     () => Boolean(dismissKey) && sessionStorage.getItem(`notice:${dismissKey}`) === 'dismissed',
   );
@@ -22,7 +22,27 @@ export default function Notice({ children, dismissKey }) {
   // banner takes is a row they lose.
   return (
     <div className="mb-2 flex items-start gap-2 rounded-lg bg-warn-bg px-3 py-2 text-warn-ink">
-      <p className="flex-1 text-[12.5px] leading-snug">{children}</p>
+      <p className="flex-1 text-[12.5px] leading-snug">
+        {children}
+        {/*
+          Inline rather than on its own row: a banner that tells the owner to do
+          something and then makes them find where is barely better than saying
+          nothing, but a second row would cost the height the Phase 4 review
+          fought to get back for the month figures.
+        */}
+        {action ? (
+          <>
+            {' '}
+            <button
+              type="button"
+              onClick={action.onClick}
+              className="font-bold underline underline-offset-2"
+            >
+              {action.label}
+            </button>
+          </>
+        ) : null}
+      </p>
       {dismissKey ? (
         <button
           type="button"
