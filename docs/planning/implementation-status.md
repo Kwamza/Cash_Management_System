@@ -341,6 +341,22 @@ same session.
 | **"Credit given R152 − Repayments R41" did not equal "Still owed R127"**, because the first two are this month's movement and the third is the all-time total. Correct, and unreadable — it looks like an arithmetic bug. | Relabelled "Given this month" / "Repaid this month" / "Still owed, all time". |
 | The storage-only banner still offered "Back up now" immediately after a successful backup. | The action appears only when a backup is actually due. |
 
+### Phase 5 review — findings
+
+Reviewed against ADRs 001–008. Both reproduced by execution before being
+recorded.
+
+| | Finding | Resolution |
+|---|---|---|
+| `[x]` | **A row written during an export was reported as backed up.** The export read the ledger, built the file, then zeroed `changes_since_export` unconditionally — so a write landing in that window (a second tab, or a save while the share sheet was open) left the counter at 0 with the row absent from the file. Silent, and it left the nudge with nothing to say about a row that had no copy anywhere. | `exportSnapshot()` reads rows, customers and the counter in one transaction; `markExported(changes)` subtracts only what the file covered, flooring at zero (`remainingChanges` in `rows.js`). Both engines, five new contract tests. Re-running the original reproduction now reports 1 pending change instead of 0 |
+| `[~]` | **`summarise` used two policies at once for a reversal crossing a month boundary.** Reversing a June sale in July left June reporting 1 sale that had been voided, and July reporting −R9 income against 0 sales. The Phase 1 review's `saleCount` fix computes its exclusion set from the month's own rows, so it works only when both halves of the pair land in the same month — the only case it was tested against. The Credit tab and the export are unaffected; both derive from the whole ledger and still reconcile | Needs a decision about what a monthly figure means, so it went to an ADR rather than a patch: **[ADR 009](../009-corrections-book-in-the-current-month.md)**, accepted, **not yet implemented** |
+
+Everything else held. Checked by execution: no `/100` or `*100` outside
+`money.js` (ADR 003 D4); the archive layout against the generated file's raw XML
+(ADR 001 D5); contrast in both themes, worst pair 5.5:1 (ADR 002 D9); no seed
+strings in the production bundle (ADR 003 D7); reversal pairs netting to zero in
+the export (ADR 007).
+
 > **GATE — lifted, once verified on the phone.** The export works and the data
 > can leave the device. Worth taking the first real export *before* the first
 > real sale, on the actual phone rather than the dev machine.
@@ -384,6 +400,7 @@ needs a new ADR before it is built.
 | Date | Change | ADR |
 |---|---|---|
 | 2026-07-25 | Editing or deleting a reversed row desynchronised it from its reversal, corrupting income/expense figures. Fixing it narrows the freedom ADR 005 D4 granted. | **[ADR 007](../007-reversal-pairs-are-frozen.md) — accepted and implemented** |
+| 2026-07-26 | `summarise` used two policies at once for a reversal crossing a month boundary: the money figures book it in the reversal's month, `saleCount` restates the source month. Picking one changes what a monthly figure means. | **[ADR 009](../009-corrections-book-in-the-current-month.md) — accepted, not yet implemented** |
 
 ---
 

@@ -29,7 +29,11 @@
  * @property {(month: string) => Promise<object>} monthSummary
  * @property {() => Promise<object>} getSettings
  * @property {(patch: object) => Promise<object>} saveSettings
- * @property {() => Promise<object>} markExported  stamps the backup, clears the counter
+ * @property {() => Promise<{transactions: object[], customers: object[], changes: number}>} exportSnapshot
+ *           one consistent read of everything the export writes, plus the
+ *           change count that snapshot represents
+ * @property {(changesExported: number) => Promise<object>} markExported
+ *           stamps the backup and discounts the changes that reached the file
  */
 
 /** @type {Repository|null} */

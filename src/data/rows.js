@@ -41,6 +41,25 @@ export function buildSettings(overrides = {}) {
   return { ...DEFAULT_SETTINGS, created_at: stamp, updated_at: stamp, ...overrides };
 }
 
+/**
+ * What is left on the counter after a backup covering `exported` changes.
+ *
+ * Not simply zero. The export reads the ledger, builds a file, and only then
+ * stamps — and a write can land in between, from a second tab or while the
+ * share sheet is open. Zeroing would report that row as backed up when it is
+ * not in the file, and the nudge would then stay silent about a row with no
+ * copy anywhere. Since the whole point of this counter is to be trustworthy
+ * about what has left the phone, it errs towards still asking.
+ *
+ * A missing or nonsensical count falls back to clearing, which is the old
+ * behaviour: a backup that has already succeeded should not fail on its
+ * bookkeeping.
+ */
+export function remainingChanges(current, exported) {
+  const covered = Number.isInteger(exported) && exported >= 0 ? exported : current;
+  return Math.max(0, current - covered);
+}
+
 const KINDS = new Set(['sale', 'expense', 'repayment', 'reversal']);
 
 /** Now, as a UTC ISO string. */

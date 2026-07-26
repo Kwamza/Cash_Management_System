@@ -47,7 +47,8 @@ export function runContractTests(makeRepo) {
       await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
       assert.equal((await repo.getSettings()).last_exported_at, null);
 
-      const after = await repo.markExported();
+      const { changes } = await repo.exportSnapshot();
+      const after = await repo.markExported(changes);
       assert.equal(after.changes_since_export, 0);
       assert.ok(/Z$/.test(after.last_exported_at), 'the stamp is UTC ISO, like every other');
 
@@ -59,7 +60,8 @@ export function runContractTests(makeRepo) {
     it('starts counting again from the next change after a backup', async () => {
       const repo = await makeRepo();
       await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
-      await repo.markExported();
+      const { changes } = await repo.exportSnapshot();
+      await repo.markExported(changes);
 
       await repo.addTransaction({ kind: 'expense', paid_cents: 2000 });
       assert.equal((await repo.getSettings()).changes_since_export, 1);
@@ -68,8 +70,74 @@ export function runContractTests(makeRepo) {
     it('leaves the presets alone — a backup is not a settings edit', async () => {
       const repo = await makeRepo();
       const presets = (await repo.getSettings()).preset_cents;
-      const after = await repo.markExported();
+      const after = await repo.markExported(0);
       assert.deepEqual(after.preset_cents, presets);
+    });
+
+    it('keeps counting a change written after the snapshot the export used', async () => {
+      // The export reads the ledger, builds a file, and only then stamps. A
+      // write landing in that window — a second tab, or a save while the share
+      // sheet is open — is not in the file, so it must survive the stamp.
+      // Zeroing reported it as backed up and the nudge then said nothing.
+      const repo = await makeRepo();
+      await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
+
+      const snapshot = await repo.exportSnapshot();
+      await repo.addTransaction({ kind: 'sale', price_cents: 1500, paid_cents: 1500 });
+
+      const after = await repo.markExported(snapshot.changes);
+      assert.equal(after.changes_since_export, 1, 'the row that missed the file still counts');
+    });
+
+    it('never drives the counter below zero', async () => {
+      const repo = await makeRepo();
+      const after = await repo.markExported(99);
+      assert.equal(after.changes_since_export, 0);
+    });
+  });
+
+  describe('exportSnapshot', () => {
+    it('reads the rows, the customers and the counter together', async () => {
+      const { customer, repo } = await withCustomer();
+      await repo.addTransaction({
+        kind: 'sale',
+        price_cents: 1500,
+        paid_cents: 900,
+        customer_id: customer.id,
+      });
+
+      const snapshot = await repo.exportSnapshot();
+      assert.equal(snapshot.transactions.length, 1);
+      assert.equal(snapshot.customers.length, 1);
+      assert.equal(snapshot.changes, 1);
+    });
+
+    it('leaves soft-deleted rows out, like every other read', async () => {
+      const repo = await makeRepo();
+      const kept = await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
+      const gone = await repo.addTransaction({ kind: 'expense', paid_cents: 9900 });
+      await repo.deleteTransaction(gone.id);
+
+      const snapshot = await repo.exportSnapshot();
+      assert.deepEqual(
+        snapshot.transactions.map((tx) => tx.id),
+        [kept.id],
+      );
+    });
+
+    it('agrees with the ordinary reads it stands in for', async () => {
+      const { customer, repo } = await withCustomer();
+      await repo.addTransaction({ kind: 'expense', paid_cents: 5000 });
+      await repo.addTransaction({
+        kind: 'sale',
+        price_cents: 1500,
+        paid_cents: 900,
+        customer_id: customer.id,
+      });
+
+      const snapshot = await repo.exportSnapshot();
+      assert.deepEqual(snapshot.transactions, await repo.listTransactions());
+      assert.deepEqual(snapshot.customers, await repo.listCustomers());
     });
   });
 

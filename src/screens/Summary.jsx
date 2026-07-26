@@ -32,15 +32,15 @@ export default function Summary({ data, onSaved }) {
     setBusy(true);
     try {
       const repo = getRepository();
-      const [transactions, customers] = await Promise.all([
-        repo.listTransactions(),
-        repo.listCustomers(),
-      ]);
+      // One consistent read: the rows written to the file and the change count
+      // they account for have to come from the same instant, or the stamp that
+      // follows can claim a row is backed up that never reached the file.
+      const { transactions, customers, changes } = await repo.exportSnapshot();
 
       const { delivered } = await exportLedger(transactions, customers);
       // Only after the file actually exists. Stamping first would tell the
       // owner they had a backup when a failure meant they had nothing.
-      await repo.markExported();
+      await repo.markExported(changes);
       onSaved(delivered === 'shared' ? 'Backup shared' : 'Backup saved to your phone');
     } catch (err) {
       // Dismissing the share sheet is a change of mind, not a failure — say

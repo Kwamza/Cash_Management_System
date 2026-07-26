@@ -28,6 +28,7 @@ import {
   nameKey,
   normaliseRepayment,
   nowIso,
+  remainingChanges,
   validateEdited,
 } from './rows.js';
 
@@ -213,15 +214,35 @@ export function createMemoryRepository(initial = {}) {
     },
 
     /**
-     * A backup was taken (ADR 005 D3). The ledger is no longer ahead of the
-     * last copy that left the phone, so the counter goes back to zero.
+     * Everything the export writes, read together with the change count it
+     * represents. See the contract in repository.js for why this is one call.
      */
-    async markExported() {
+    async exportSnapshot() {
+      return {
+        transactions: visible(false)
+          .slice()
+          .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+          .map(clone),
+        customers: customers
+          .filter((c) => !c.deleted_at)
+          .slice()
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map(clone),
+        changes: settings.changes_since_export,
+      };
+    },
+
+    /**
+     * A backup was taken (ADR 005 D3), covering `changesExported` of the
+     * changes recorded so far. Anything written since that snapshot stays on
+     * the counter, because it is not in the file.
+     */
+    async markExported(changesExported) {
       const stamp = nowIso();
       settings = {
         ...settings,
         last_exported_at: stamp,
-        changes_since_export: 0,
+        changes_since_export: remainingChanges(settings.changes_since_export, changesExported),
         updated_at: stamp,
       };
       return { ...settings };

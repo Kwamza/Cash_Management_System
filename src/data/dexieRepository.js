@@ -41,6 +41,7 @@ import {
   nameKey,
   normaliseRepayment,
   nowIso,
+  remainingChanges,
   validateEdited,
 } from './rows.js';
 
@@ -259,21 +260,49 @@ export function createDexieRepository(db = createDb()) {
     },
 
     /**
-     * A backup was taken (ADR 005 D3). The ledger is no longer ahead of the
-     * last copy that left the phone, so the counter goes back to zero.
+     * Everything the export writes, plus the change count it represents, read
+     * in a single transaction.
+     *
+     * The rows, the customers and the counter have to agree with each other or
+     * the stamp that follows is meaningless. Read separately, a write landing
+     * between them would produce a file missing a row and a counter claiming
+     * otherwise.
+     *
+     * `rw` rather than `r` because `settingsRow` recreates the row if a second
+     * tab has cleared it.
+     */
+    async exportSnapshot() {
+      return db.transaction('rw', db.transactions, db.customers, db.settings, async () => {
+        const [transactions, customers, settings] = await Promise.all([
+          liveTransactions(),
+          liveCustomers(),
+          settingsRow(),
+        ]);
+        return {
+          transactions: transactions.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)),
+          customers: customers.sort((a, b) => a.name.localeCompare(b.name)),
+          changes: settings.changes_since_export,
+        };
+      });
+    },
+
+    /**
+     * A backup was taken (ADR 005 D3), covering `changesExported` of the
+     * changes recorded so far. Anything written since that snapshot stays on
+     * the counter — see `remainingChanges` for why this is not simply zero.
      *
      * Read-then-write like every other mutation here, so it goes in a
      * transaction: the stamp must not land on a settings row that a concurrent
      * write has already moved on from.
      */
-    async markExported() {
+    async markExported(changesExported) {
       return db.transaction('rw', db.settings, async () => {
         const current = await settingsRow();
         const stamp = nowIso();
         await db.settings.put({
           ...current,
           last_exported_at: stamp,
-          changes_since_export: 0,
+          changes_since_export: remainingChanges(current.changes_since_export, changesExported),
           id: SETTINGS_ID,
           updated_at: stamp,
         });
