@@ -3,15 +3,20 @@ import { useState } from 'react';
 import { backupMessage, backupStatus } from './data/backupStatus.js';
 import SettingsSheet from './features/settings/SettingsSheet.jsx';
 import useAppData from './hooks/useAppData.js';
+import useAppLock from './hooks/useAppLock.js';
 import useAppUpdate from './hooks/useAppUpdate.js';
+import useBackButton from './hooks/useBackButton.js';
 import usePersistentStorage from './hooks/usePersistentStorage.js';
+import { NAVIGATION } from './lib/backButton.js';
 import { monthLabel } from './lib/dates.js';
 import Credit from './screens/Credit.jsx';
 import Home from './screens/Home.jsx';
 import Ledger from './screens/Ledger.jsx';
 import Summary from './screens/Summary.jsx';
+import LockScreen from './ui/LockScreen.jsx';
 import Notice from './ui/Notice.jsx';
 import Toast, { useToast } from './ui/Toast.jsx';
+import WelcomeScreen from './ui/WelcomeScreen.jsx';
 
 /** ADR 006 D1 — Home replaces the "Sell" tab; the four-tab structure stands. */
 const TABS = [
@@ -32,8 +37,40 @@ export default function App() {
   const { updateReady, applyUpdate } = useAppUpdate();
   const toast = useToast();
 
+  /*
+   * The lock (ADR 010). Null until the settings row loads — "we do not know yet"
+   * has to stay distinct from "no PIN set", or the gate opens on the first
+   * render and the ledger is on screen before the answer arrives.
+   *
+   * `?? null` on the fields because a settings row written before ADR 010 has
+   * no such columns; `dexieRepository`'s `settingsRow` returns stored rows
+   * as-is rather than merging in newer defaults.
+   */
+  const pinHash = data?.settings.pin_hash ?? null;
+  const pinSalt = data?.settings.pin_salt ?? null;
+
+  /*
+   * A failed load releases the gate rather than holding it. `data` never
+   * arrives in that case, so the "still loading" state would be permanent — and
+   * since the gate renders blank while it waits, the owner would get an empty
+   * screen instead of the message saying what went wrong. There is no PIN to
+   * enforce when there is no settings row to read it from.
+   */
+  const lockState = error ? false : data ? Boolean(pinHash) : null;
+  const { locked, unlock } = useAppLock(lockState);
+
   const active = TABS.find((t) => t.id === tab);
   const viewedMonth = ledgerMonth ?? data?.month;
+
+  /*
+   * Back from any other tab returns to Home rather than leaving (ADR 010). Home
+   * is the tab the app opens on and the one recording starts from, so it is the
+   * root in the sense Android means it — and with no handler registered there,
+   * back from Home exits, which is the behaviour every other app has.
+   *
+   * An open sheet outranks this; see lib/backButton.js.
+   */
+  useBackButton(tab !== 'home', NAVIGATION, () => setTab('home'));
 
   // Reasons the ledger is not safe to leave as it stands.
   const storageDenied = storage.checked && storage.supported && !storage.granted;
@@ -46,6 +83,33 @@ export default function App() {
     await reload();
     toast.show(message);
   };
+
+  /*
+   * Before anything else. Returning early rather than overlaying means the
+   * header, the figures and the nav simply do not exist while locked — nothing
+   * to glimpse behind a backdrop, and nothing for a screenshot in the recents
+   * switcher to catch (ADR 010).
+   */
+  if (locked) {
+    return pinHash ? (
+      <LockScreen pinHash={pinHash} pinSalt={pinSalt} onUnlock={unlock} />
+    ) : (
+      // Settings still loading. Blank rather than "Loading…": this is a few
+      // frames on a phone, and a message that flashes is worse than nothing.
+      <div className="min-h-dvh" />
+    );
+  }
+
+  /*
+   * First run, after the lock rather than before it. The order only matters to
+   * someone restoring onto a phone that already has a PIN but no name, and in
+   * that case the lock is the one protecting something.
+   *
+   * `reload` rather than a local flag: the name lands in the settings row that
+   * `useAppData` already owns, so re-reading it is what makes every screen agree
+   * — the same path every other save takes.
+   */
+  if (data && !data.settings.owner_name) return <WelcomeScreen onDone={reload} />;
 
   return (
     <div className="mx-auto min-h-dvh max-w-[430px] px-4 pb-28">
@@ -140,13 +204,19 @@ export default function App() {
       {/*
         Keyed on the current values so the fields re-seed from storage on every
         open — the same trick the sale flow uses, rather than an effect that a
-        close-and-reopen in one render can miss.
+        close-and-reopen in one render can miss. The PIN's presence is in the key
+        for the same reason: turning the lock on or off has to change what the
+        App lock section offers next time it is opened.
       */}
       {data ? (
         <SettingsSheet
-          key={data.settings.preset_cents.join('-')}
+          key={`${data.settings.preset_cents.join('-')}:${data.settings.owner_name}:${
+            pinHash ? 'locked' : 'open'
+          }`}
           open={settingsOpen}
           presetCents={data.settings.preset_cents}
+          ownerName={data.settings.owner_name}
+          hasPin={Boolean(pinHash)}
           onCancel={() => setSettingsOpen(false)}
           onSaved={(message) => {
             setSettingsOpen(false);
@@ -181,7 +251,13 @@ export default function App() {
 }
 
 function subtitle(tab, data, viewedMonth) {
-  if (tab === 'home') return 'Welcome back, Kwamza 👋';
+  if (tab === 'home') {
+    // Named on first run and stored in settings. The nameless form covers the
+    // frame before that row loads, not a missing name — Home cannot be reached
+    // without one.
+    const owner = data?.settings.owner_name;
+    return owner ? `Welcome back, ${owner} 👋` : 'Welcome back 👋';
+  }
   if (!data) return '';
   if (tab === 'credit') {
     const count = data.balances.length;

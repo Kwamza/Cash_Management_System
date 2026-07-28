@@ -14,6 +14,7 @@ Design and technical decisions for turning the terminal app (`Budget.py` +
 | [007](007-reversal-pairs-are-frozen.md) | Reversal pairs are frozen — narrows ADR 005 D4 |
 | [008](008-open-items-resolved.md) | Resolves the open items from 007 (customer rule, seed names) |
 | [009](009-corrections-book-in-the-current-month.md) | A reversal is reported in the month it was written, not the month it corrects |
+| [010](010-android-app-rather-than-installed-pwa.md) | **Delivered as an Android app (Capacitor); PIN lock; native export** |
 
 ## Planning
 

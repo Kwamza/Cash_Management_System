@@ -11,15 +11,23 @@
     "preview": "vite preview",
     "test": "node --test \"test/**/*.test.js\"",
     "verify:sw": "node scripts/verify-sw.mjs",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && node scripts/build-apk.mjs",
     "icons": "npm i -D --no-save @vite-pwa/assets-generator@1.0.2 && pwa-assets-generator"
   },
   "dependencies": {
+    "@capacitor/android": "^8.4.2",
+    "@capacitor/app": "^8.1.1",
+    "@capacitor/core": "^8.4.2",
+    "@capacitor/filesystem": "^8.1.2",
+    "@capacitor/share": "^8.0.1",
     "dexie": "^4.4.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.4.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.0.4",
     "fake-indexeddb": "^6.2.5",

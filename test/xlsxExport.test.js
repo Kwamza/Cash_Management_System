@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import { createMemoryRepository } from '../src/data/memoryRepository.js';
 import { buildCustomer, buildTransaction } from '../src/data/rows.js';
 import { seedData } from '../src/data/seed.js';
-import { buildWorkbook, exportFilename } from '../src/lib/xlsx.js';
+import { asAbortIfCancelled, buildWorkbook, exportFilename, toBase64 } from '../src/lib/xlsx.js';
 
 /**
  * The generated file itself.
@@ -181,5 +181,55 @@ describe('the filename', () => {
   it('is dated so backups sort chronologically in a file list', () => {
     assert.equal(exportFilename(new Date(2026, 6, 26)), 'cash-management-2026-07-26.xlsx');
     assert.equal(exportFilename(new Date(2026, 0, 5)), 'cash-management-2026-01-05.xlsx');
+  });
+});
+
+/**
+ * The Android delivery route (ADR 010).
+ *
+ * `exportLedger` itself still needs a device — it reaches for Capacitor plugins
+ * that only exist in the APK. These two helpers are the parts of it that fail
+ * subtly rather than loudly, so they are checked here where a device is not
+ * required.
+ */
+describe('handing the file to Android', () => {
+  it('base64s a workbook-sized array without overflowing the stack', () => {
+    // The bug this guards against needs size to appear: spreading a few hundred
+    // thousand bytes as arguments throws RangeError, so a naive implementation
+    // passes every small test and then fails on the first month worth backing
+    // up. 400 kB is the order of the real SheetJS output.
+    const big = new Uint8Array(400_000).map((_, i) => i % 256);
+
+    const encoded = toBase64(big);
+
+    assert.equal(typeof encoded, 'string');
+    // Round-trip rather than trusting the length: a chunk boundary landing
+    // mid-triplet would still produce a plausible-looking string.
+    assert.deepEqual(new Uint8Array(Buffer.from(encoded, 'base64')), big);
+  });
+
+  it('encodes across chunk boundaries the same way one pass would', () => {
+    // 0x8000 is the chunk size, so this straddles three of them at offsets that
+    // are not multiples of 3 — where base64 padding would go wrong.
+    const bytes = new Uint8Array(0x8000 * 2 + 7).map((_, i) => (i * 31) % 256);
+
+    assert.equal(toBase64(bytes), Buffer.from(bytes).toString('base64'));
+  });
+
+  it('reshapes a dismissed share sheet into the AbortError the caller expects', () => {
+    // Summary.jsx keys off the name to stay silent instead of reporting a
+    // failure. Android says "Share canceled" with no name at all.
+    const cancelled = asAbortIfCancelled(new Error('Share canceled'));
+
+    assert.equal(cancelled.name, 'AbortError');
+  });
+
+  it('leaves a real failure alone so it still reaches the owner', () => {
+    // The one thing worse than a failed backup is a failed backup reported as a
+    // change of mind, which is what mapping this too broadly would cause.
+    const real = new Error('No space left on device');
+
+    assert.equal(asAbortIfCancelled(real), real);
+    assert.notEqual(asAbortIfCancelled(real).name, 'AbortError');
   });
 });

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import { isNative } from '../lib/platform.js';
+
 /**
  * Ask the browser to keep this database (implementation plan §5 Phase 4).
  *
@@ -20,6 +22,21 @@ export default function usePersistentStorage() {
     let cancelled = false;
 
     const ask = async () => {
+      /*
+       * Inside the APK the question does not apply (ADR 010). The ledger is
+       * app-private storage, which Android clears on uninstall or an explicit
+       * "Clear data" and never for space — there is no eviction to warn about.
+       *
+       * Reported as granted rather than unsupported because the banner in
+       * App.jsx keys off a *denial*, and the WebView's `navigator.storage`
+       * exists but answers for a browser that isn't there. Left alone, it
+       * refuses, and the owner gets a permanent warning that their records may
+       * be deleted by a browser they are not using. A false alarm that never
+       * clears is worse than no alarm: it trains the real ADR 005 D3 backup
+       * nudge, which shares that banner, to be ignored.
+       */
+      if (isNative()) return { checked: true, supported: true, granted: true };
+
       if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
         // Notably includes any non-secure origin, so the LAN dev server on a
         // phone reports unsupported rather than denied.

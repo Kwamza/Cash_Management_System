@@ -1,13 +1,16 @@
 # Implementation Status
 
 **Tracks:** [implementation-plan.md](implementation-plan.md)
-**Last updated:** 2026-07-26 — Phases 1–5 complete and reviewed, with both review
-findings closed; Phase 6 built except the deploy, which needs the owner's Vercel
-account. The app installs, and **the export has been run with the server stopped**
-— offline is proven, not assumed. The Dexie swap required **zero screen changes**,
-confirming the Phase 1 boundary. ADRs 007, 008 and 009 accepted and implemented;
-no open items remain. **202 tests passing**, the repository contract running
-against both storage engines.
+**Last updated:** 2026-07-28 — Phases 1–6 complete; deployed to Vercel and
+installed on the phone. Using it there produced two findings — a slow launch and
+no way to lock the app — which **ADR 010** answers by shipping an Android package
+instead of an installed web app. Measurement first: the web app relaunches in
+**65 ms** with every asset cache-served, so the wait is Chrome's WebAPK start,
+not this code. Phase 7 is built and the APK compiles; the rest needs the phone.
+
+The Dexie swap required **zero screen changes**, confirming the Phase 1 boundary.
+ADRs 007, 008, 009 and 010 accepted and implemented. **215 tests passing**, the
+repository contract running against both storage engines.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked ·
 `[-]` dropped
@@ -24,9 +27,11 @@ Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocke
 | 3 | Ledger and Credit | `[x]` 9 / 9 |
 | 4 | Persistence | `[x]` 6 / 6 |
 | 5 | Summary and export | `[x]` 7 / 7 |
-| 6 | PWA, settings, deploy | `[~]` 3 / 5 — deploy needs the owner's account |
+| 6 | PWA, settings, deploy | `[x]` 5 / 5 — deployed to Vercel 2026-07-28 |
+| 7 | Android app, PIN lock | `[~]` built; needs the APK installed on the phone |
 
-**Current phase:** 6 — everything buildable is built; the deploy is yours to run.
+**Current phase:** 7 — the APK builds; what remains can only be checked on the
+phone (ADR 010).
 
 Data persists, and it can now leave the phone. The Phase 5 **gate lifts** once
 the export has been run once on the actual phone. The banner narrows to the
@@ -42,8 +47,8 @@ export that needs the network is not a backup for an offline-only app.
 | | Item | Recommendation | Decided |
 |---|---|---|---|
 | `[x]` | JavaScript or TypeScript | Plain JavaScript | **Plain JavaScript**, 2026-07-25 |
-| `[~]` | PIN gate in v1? | No | deferred — not needed before Phase 6 |
-| `[~]` | `.xlsx` importer in v1? | No | deferred — not needed before Phase 5 |
+| `[x]` | PIN gate in v1? | No | **Yes, optional and off by default**, 2026-07-28 — ADR 010 D3 |
+| `[~]` | `.xlsx` importer in v1? | No | deferred — but see the note below |
 
 ---
 
@@ -372,12 +377,15 @@ the export (ADR 007).
 | `[x]` | Manifest, icons, service worker | `vite.config.js`, `public/` | ADR 001 D1 |
 | `[x]` | Settings — four preset values, gear on Home | `features/settings/SettingsSheet.jsx` | ADR 004 D3 |
 | `[x]` | Update prompt rather than a silent reload | `hooks/useAppUpdate.js` | ADR 005 D2 |
-| `[!]` | Deploy static build to Vercel | — | ADR 003 D6, 005 D2 |
-| `[!]` | Install to home screen; verify in airplane mode | — | ADR 005 D1 |
+| `[x]` | Deploy static build to Vercel | — | ADR 003 D6, 005 D2 |
+| `[x]` | Install to home screen; verify in airplane mode | — | ADR 005 D1 |
 
-**Exit — half met.** A changed preset survives a restart, verified. "Runs from
-the home screen with no network" cannot be closed from a dev machine; it needs
-the deploy, which needs the owner's Vercel account.
+**Exit met.** A changed preset survives a restart, verified. The deploy is live
+at `cash-management-system-six.vercel.app` and was installed on the phone from
+Chrome.
+
+Using it there is what produced Phase 7: the launch felt slow and the installed
+app could not be locked. Both were measured rather than assumed — see ADR 010.
 
 **Offline is proven, though, and more directly than planned.** Rather than
 simulating it, the preview server was *stopped* and the page reloaded: the shell
@@ -439,14 +447,104 @@ flagged as untested.
 
 ---
 
-## Deferred — not in v1
+## Phase 7 — Android app and the PIN lock
+
+Governed by [ADR 010](../010-android-app-rather-than-installed-pwa.md).
+
+| | Task | File | Governing decision |
+|---|---|---|---|
+| `[x]` | Native export route — write, then share the URI | `lib/xlsx.js` | ADR 010 D2 |
+| `[x]` | Capacitor project, Android platform, plugins | `capacitor.config.json`, `android/` | ADR 010 D1 |
+| `[x]` | Keep Capacitor off the web launch path | `vite.config.js` | ADR 010 D2 |
+| `[x]` | Back button closes the sheet | `ui/Sheet.jsx`, `lib/backButton.js` | ADR 010 D4 |
+| `[x]` | Persistent-storage warning suppressed on native | `hooks/usePersistentStorage.js` | ADR 010 D5 |
+| `[x]` | PIN lock — hash, gate, settings | `lib/pin.js`, `hooks/useAppLock.js`, `ui/LockScreen.jsx` | ADR 010 D3 |
+| `[x]` | APK builds | `scripts/build-apk.mjs` | ADR 010 D1 |
+| `[x]` | First run asks for a name; Home greets it | `ui/WelcomeScreen.jsx`, `data/rows.js` | — |
+| `[!]` | Install the APK; verify export, back, lock | — | ADR 010 D1–D4 |
+
+**Exit — not met, and cannot be from here.** Everything verifiable in a browser
+is verified: the lock screen renders with **no Rand amount anywhere in the DOM**
+while locked, a wrong PIN is refused and the right one opens it, and the desktop
+export still falls through to a download and stamps the backup. What is left is
+Android-only surface — the share sheet, the back gesture, the two-minute
+re-lock — and needs the APK on the phone.
+
+### Notes
+
+- **The export was rewired before the APK existed**, deliberately. In a WebView
+  the old path failed *silently* — success toast, counter cleared, no file. ADR
+  005 D1 makes that the worst failure this app has, so it was not acceptable to
+  have an installable build with a broken backup, even briefly.
+- **Two subtleties carry tests** rather than comments alone: base64 conversion is
+  chunked, because the obvious version overflows the call stack somewhere above
+  a hundred kilobytes and would first fail on a month worth backing up; and
+  Android's "Share canceled" is reshaped into an `AbortError`, which is the name
+  `Summary.jsx` uses to tell a change of mind from a failure.
+- **A regression caught by reading the build output:** the dynamic
+  `@capacitor/*` imports landed in `vendor`, costing every *web* launch 7 kB
+  gzipped for a native bridge the browser can never use. Excluded in
+  `vite.config.js` alongside SheetJS; `vendor` is back to 78.28 kB gzipped.
+- **Capacitor 8 needs JDK 21**, not the 17 that is enough for plain Android
+  work. Android Studio bundles one; `scripts/build-apk.mjs` finds it rather than
+  hard-coding a machine path into the committed `gradle.properties`.
+- **`capacitor.config.json` carries no comments** unlike every other config
+  here. A `.js` config is loaded with `require()`, which returns
+  `{ default: … }` for ESM in a `"type": "module"` package, so `appId` reads as
+  missing. The reasoning lives in ADR 010 D1 instead.
+- **The owner's name needed no ADR.** It replaces a hard-coded string in one
+  header with a stored value and adds nothing to the model — no decision of the
+  size `docs/` exists to record. The rule lives in `validateSettingsPatch`
+  rather than either screen, because two screens write it (first run and
+  Settings), which is exactly the case that placement was chosen for.
+- **`owner_name` is deliberately not wired to `RECORDED_BY`.** That column
+  attributes a row to whoever entered it (ADR 001 D6) and rows already written
+  carry the old value. Letting a rename change the greeting is harmless; letting
+  it disagree with history is not. They join up when there is genuinely more
+  than one person, which is when D6's column starts earning its keep.
+
+---
+
+## Future versions — deliberately not built
+
+As of **2026-07-28 the app does what the owner wants it to do.** That is a
+position, not an accident: the list below is what was *considered and left out*,
+and the standing preference is to keep it simple. Nothing here should be built
+because it is written down — each needs a reason at the time.
+
+Ordered by how much it would hurt to still be missing.
+
+### 1. Restore from a backup — the one real gap
+
+There is an export and nothing that reads one back. That was tolerable when the
+ledger lived in a browser; under ADR 010 it sits in an Android app's private
+storage, where **uninstalling the app destroys it**. Costs nothing today because
+the phone is empty. Stops being free the moment it is not.
+
+Not a simple inverse of the export. `exportRows.js` writes for a human in the
+archive's shape (ADR 001 D5), which drops row IDs, `kind` as a field, and —
+critically — `reverses_id`. A reversal row says it reverses *a purchase*, not
+*which* one, so ADR 007's frozen pairs cannot be rebuilt from the file. The way
+in is a second, machine-readable worksheet in the same workbook carrying the raw
+rows; the human sheets stay exactly as they are, and the extra tab is what a
+restore reads. Timestamps are local-time text over UTC storage, so a restore in
+another timezone would shift.
+
+### 2. Smaller, and only if wanted
+
+| Item | Source | Note |
+|---|---|---|
+| Biometric unlock (fingerprint) | ADR 010 D3 | PIN shipped and is the fallback regardless; needs a third-party native plugin that works only in the APK |
+| Importing the legacy `transactions.xlsx` | ADR 003 D7 | Would unlock the 397 rows from `Budget.py`. A *different* feature from the restore above, and it reverses a decision rather than filling a gap |
+| Month selection on Summary | plan §5 | The Ledger already covers history |
+| `recorded_by` follows the owner's name | ADR 001 D6 | Kept separate on purpose — see the Phase 7 notes |
+| Signed release APK / Play Store | ADR 010 D1 | Debug-signed sideload is enough for one phone |
+
+### 3. Previously rejected, still rejected
 
 | Item | Source |
 |---|---|
-| `.xlsx` importer / restore path | ADR 005 D3, open item |
-| PIN or biometric gate | ADR 005 D5, open item |
-| Month selection on Summary (current month only today) | plan §5 — the Ledger covers history |
-| Supabase backend | ADR 005 D6 — five-step path recorded |
+| Supabase backend | ADR 005 D6 — five-step path recorded if it is ever wanted |
 | Per-product analytics | ADR 002 D3 |
 | Quantity stepper / units sold | ADR 004 D4 |
 | Trend charts | ADR 002 D8 |

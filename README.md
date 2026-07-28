@@ -51,9 +51,34 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | Run the test suite (79 tests, no watch mode) |
+| `npm test` | Run the test suite (215 tests, no watch mode) |
 | `npm run build` | Production build into `dist/` |
 | `npm run preview` | Serve the production build locally |
+| `npm run verify:sw` | Check the built service worker precaches the export (run after a build) |
+| `npm run android:sync` | Build, then copy `dist/` into the Android project |
+| `npm run android:apk` | The above, then build a debug APK |
+
+## Building the Android app
+
+The phone runs the app as a real Android package rather than an installed web
+app — see [ADR 010](docs/010-android-app-rather-than-installed-pwa.md) for why.
+The same `dist/` still deploys to Vercel for desktop; nothing about the web build
+changed.
+
+```bash
+npm run android:apk
+```
+
+The APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to
+the phone and open it — sideloading needs "install unknown apps" allowed for
+whatever app you transfer it with.
+
+Needs the Android SDK and **a JDK 21 or newer**, which is what Capacitor 8
+compiles against. Android Studio bundles a suitable one and `scripts/build-apk.mjs`
+finds it automatically; set `JAVA_HOME` if yours is somewhere unusual.
+
+Updates are no longer automatic on the phone: rebuild and reinstall. That is the
+trade made in ADR 010 D1.
 
 Data is stored in the browser's IndexedDB and survives a reload. In development
 an empty database is seeded with invented data so the screens have something to

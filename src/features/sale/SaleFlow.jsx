@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { owedOf } from '../../data/derive.js';
 import { getRepository } from '../../data/repository.js';
 import { formatRand, parseRandInput, toCents, toRand } from '../../lib/money.js';
+import Key from '../../ui/Key.jsx';
 import Sheet from '../../ui/Sheet.jsx';
 
 /**
@@ -117,19 +118,6 @@ function KeypadStep({ onBack, onDone }) {
         Back to presets
       </button>
     </>
-  );
-}
-
-function Key({ children, onClick, disabled, className = '' }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`rounded-2xl border border-line bg-bg py-4 text-2xl font-semibold disabled:opacity-40 ${className}`}
-    >
-      {children}
-    </button>
   );
 }
 

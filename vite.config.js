@@ -97,6 +97,18 @@ export default defineConfig({
            * that needs the network is not a backup for an offline-only app.
            */
           if (id.includes('xlsx')) return null;
+          /*
+           * Capacitor, for the same reason and with a sharper edge: it is only
+           * ever reached on Android, so naming it here would make every *web*
+           * launch download a native bridge it can never use. It arrived in
+           * `vendor` by default and cost 7 kB gzipped on the launch path before
+           * this line existed.
+           *
+           * Its chunk is precached alongside SheetJS — the export is the one
+           * thing that must work with no signal (ADR 005 D1, D3), and on
+           * Android this is now part of it.
+           */
+          if (id.includes('@capacitor')) return null;
           return 'vendor';
         },
       },

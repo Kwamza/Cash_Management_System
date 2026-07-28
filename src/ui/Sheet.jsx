@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 
+import useBackButton from '../hooks/useBackButton.js';
+import { SHEET } from '../lib/backButton.js';
+
 /**
  * Bottom sheet. Every entry surface in this app is one of these (ADR 002 D4,
  * ADR 006 D3) — the thumb is at the bottom of the phone, so that is where
@@ -7,6 +10,10 @@ import { useEffect, useState } from 'react';
  *
  * Children unmount when the sheet closes, so each open starts with fresh state.
  * That is what lets the confirm sheet re-prefill Paid without any reset code.
+ *
+ * Because every entry surface goes through here, "dismiss" only has to be
+ * written once — which is why Android's back button is handled in this file
+ * too, next to Escape, rather than in each of the five sheets (ADR 010).
  */
 export default function Sheet({ open, onClose, title, children }) {
   const [rendered, setRendered] = useState(open);
@@ -31,6 +38,15 @@ export default function Sheet({ open, onClose, title, children }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  /*
+   * Back closes the sheet, the same as Escape and the same as tapping the
+   * overlay. It deliberately does not step backwards *inside* a sheet: the sale
+   * flow's keypad has its own Back control (ADR 006 D3), and a gesture that
+   * sometimes rewinds a step and sometimes dismisses the whole thing is harder
+   * to predict than one that always dismisses.
+   */
+  useBackButton(open, SHEET, onClose);
 
   if (!rendered) return null;
 

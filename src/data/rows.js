@@ -33,6 +33,34 @@ export const DEFAULT_SETTINGS = Object.freeze({
   preset_cents: [1500, 3000, 4500, 6000],
   last_exported_at: null,
   changes_since_export: 0,
+
+  /*
+   * Who the app greets. Null means nobody has been asked yet, which is the
+   * first-run state — `App.jsx` asks before showing the ledger and never asks
+   * again.
+   *
+   * Deliberately *not* wired to `RECORDED_BY` above. That column attributes a
+   * transaction to whoever entered it (ADR 001 D6), and rows already written
+   * carry the old value; letting a rename rewrite the greeting is harmless,
+   * letting it disagree with history is not. They stay separate until there is
+   * more than one person, which is the point at which D6's column earns its
+   * keep.
+   */
+  owner_name: null,
+
+  /*
+   * The lock (ADR 010). Null means no PIN set, which is what the app ships as —
+   * a shop ledger that demands a PIN before the owner has decided they want one
+   * is an obstacle, not a safeguard.
+   *
+   * Stored here rather than in localStorage so it shares the ledger's fate: the
+   * PIN protects this database, and a lock that outlived the data it guards (or
+   * was cleared while the data survived) would be confusing in both directions.
+   * Both fields are hex from `lib/pin.js`; neither is ever exported, since
+   * `exportRows.js` writes transactions and customers only.
+   */
+  pin_hash: null,
+  pin_salt: null,
 });
 
 /** Settings is a table like any other, so it carries timestamps too (ADR 005 D6). */
@@ -63,14 +91,45 @@ export function remainingChanges(current, exported) {
 /**
  * Check a settings patch before it is written, whichever engine is storing it.
  *
- * Only `preset_cents` has a rule today. Applied at the repository boundary
- * rather than in the settings screen, so the guarantee does not depend on which
- * caller happens to be writing — the same reasoning that puts `normaliseSale`
- * behind `addTransaction` instead of in the sale sheet.
+ * Applied at the repository boundary rather than in the settings screen, so the
+ * guarantee does not depend on which caller happens to be writing — the same
+ * reasoning that puts `normaliseSale` behind `addTransaction` instead of in the
+ * sale sheet. Two screens now write the name (first run and settings), which is
+ * exactly the situation this placement exists for.
  */
 export function validateSettingsPatch(patch = {}) {
-  if (!('preset_cents' in patch)) return patch;
-  return { ...patch, preset_cents: normalisePresets(patch.preset_cents) };
+  let checked = patch;
+  if ('preset_cents' in checked) {
+    checked = { ...checked, preset_cents: normalisePresets(checked.preset_cents) };
+  }
+  if ('owner_name' in checked) {
+    checked = { ...checked, owner_name: normaliseName(checked.owner_name) };
+  }
+  return checked;
+}
+
+/** Long enough for a name, short enough not to wrap the Home header. */
+export const MAX_NAME_LENGTH = 24;
+
+/**
+ * Tidy the name the app greets someone by.
+ *
+ * Trimmed, because a trailing space is invisible in a text field and visible in
+ * "Welcome back, Kwamza  👋". Collapsed inside for the same reason.
+ *
+ * Empty is rejected rather than stored as null: null is the first-run state
+ * that makes the app *ask*, and letting a blank field write it back would send
+ * the owner round the welcome screen again with no explanation of why.
+ */
+export function normaliseName(value) {
+  if (typeof value !== 'string') throw new Error('A name must be text');
+
+  const name = value.trim().replace(/\s+/g, ' ');
+  if (name.length === 0) throw new Error('Please enter a name');
+  if (name.length > MAX_NAME_LENGTH) {
+    throw new Error(`A name can be at most ${MAX_NAME_LENGTH} characters`);
+  }
+  return name;
 }
 
 /** ADR 004 D3 — four buttons, fixed positions. */

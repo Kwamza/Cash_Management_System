@@ -1,0 +1,8 @@
+{
+  "appId": "com.kwamza.cashmanagement",
+  "appName": "Cash Management",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#f2f4f6"
+  }
+}
